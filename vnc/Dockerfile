@@ -9,7 +9,7 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 # Из пакета novnc берётся только статика: HTTP и WebSocket обслуживает websockify на одном порту
 RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends x11vnc fluxbox hsetroot websockify xterm fonts-dejavu-mono \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends x11vnc fluxbox hsetroot websockify xterm \
  && cd /tmp \
  && apt-get download novnc \
  && dpkg-deb -x novnc_*.deb /tmp/novnc \
