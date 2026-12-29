@@ -1,0 +1,110 @@
+# Образы в CI
+
+Для готовых образов нужен доступ к пакету в GHCR. Учётные данные releases.1c.ru нужны только тому заданию, которое скачивает дистрибутив.
+
+## Подключить проект в GitHub Actions
+
+1. Выберите [пакет организации](https://github.com/orgs/yellow-hammer/packages?repo_name=1c-nest). В **Package settings → Manage Actions access** добавьте репозиторий проекта с ролью **Read**. Она действует на все теги этого пакета.
+2. Проверьте в **Settings → Actions → General** правила одобрения запусков из форков. [GitHub предупреждает](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#ensuring-workflow-access-to-your-package), что доступ публичного репозитория может распространяться на форки. Проверяйте изменения в workflow и запускаемом коде перед одобрением. Условие `if` в отдельном задании не защищает от изменения самого workflow.
+3. Дайте заданию `packages: read`. Передайте `GITHUB_TOKEN` через `container.credentials`. Раннер скачивает образ до первого шага, поэтому `docker login` внутри задания не поможет при ошибке `denied`.
+
+| Проект | Пакет | Применение |
+|---|---|---|
+| vscode-1c-platform-tools | `platform` | Автономный сервер, OData и тонкий клиент |
+| md-sparrow | `platform`, `edt` | Сборка внешних объектов и импорт эталонов в EDT |
+| package-manager-e1c | `vrunner` с суффиксом `-vrunner2` | Сборка расширения и YAxUnit |
+
+### Проверка файловой базы
+
+Сохраните файл как `.github/workflows/onec.yml` в проекте и запустите вручную на доверенной ветке. В примере используется vanessa-runner 3.
+
+```yaml
+name: Проверка ИБ
+on: workflow_dispatch
+permissions:
+  contents: read
+  packages: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.27
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      env:
+        ONEC_NEST_AS_OWNER: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          ibcmd --version
+          vrunner --version
+          vrunner infobase init --ibcmd --ibconnection /F/tmp/ib
+          test -s /tmp/ib/1Cv8.1CD
+```
+
+Для vanessa-runner 2 укажите `vrunner:8.3.27-vrunner2`, замените `--version` у vrunner на `version` и `infobase init` на `init-dev`. Для выполнения только команд `ibcmd` достаточно образа `platform`. Для проектов OneScript без платформы подойдёт `ci:2.2.1`. Если нужен Git в клиентском образе, установите его до checkout.
+
+## GitLab CI
+
+В настройках защищённого раннера или в защищённой переменной CI/CD `DOCKER_AUTH_CONFIG` укажите JSON для доступа к `ghcr.io` с правом чтения. Не сохраняйте токен в репозитории. Для Docker executor можно использовать такое задание в `.gitlab-ci.yml`.
+
+```yaml
+check-1c:
+  image:
+    name: ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.27
+    entrypoint: [""]
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+  variables:
+    ONEC_NEST_AS_OWNER: "0"
+  script:
+    - vrunner infobase init --ibcmd --ibconnection /F/tmp/ib
+    - test -s /tmp/ib/1Cv8.1CD
+```
+
+Для Kubernetes есть отдельный [пример Job](deploy/README.md#одноразовая-проверка) с `imagePullSecrets`. В любом CI сохраняйте как артефакты только нужные файлы проекта и отчёты. Не выгружайте рабочую область целиком с дистрибутивами, лицензиями и секретами.
+
+## Сборка и публикация в 1c-nest
+
+[Workflow «Образы»](.github/workflows/images.yml) использует `GITHUB_TOKEN` репозитория и адрес `ghcr.io/<владелец>/<репозиторий>` в нижнем регистре. Для собственной копии разрешите создание приватных пакетов и запись из Actions. Для существующего пакета проверьте право **Write** у репозитория сборки. Создайте секреты Actions `ONEC_LOGIN` и `ONEC_PASSWORD` для загрузки с releases.1c.ru. В Dockerfile они передаются через секреты BuildKit.
+
+| Событие | Действие |
+|---|---|
+| PR из этого репозитория | Сборка затронутых образов и их проверка без публикации. Для форков и Dependabot остаётся [проверка без дистрибутивов](.github/workflows/check.yml) |
+| Изменение рецептов в `main` | Пересборка изменившихся слоёв и зависимых образов с последней успешной сборки по push. Если базу сравнения найти не удалось, собирается весь набор |
+| Понедельник, 03:00 UTC | Поиск стабильных сборок линеек из [versions.json](versions.json). При отсутствии образа или устаревшем теге линейки комплект пересобирается |
+| Ручной запуск | Публикация только с `publish=true` из `main`. На других ветках выполняются сборка и проверки |
+
+Проверьте, что workflow активен, если расписание долго не запускалось. Сначала можно собрать только инструменты без аккаунта 1С. В следующих двух командах показаны проверка одной линейки и публикация конкретной сборки.
+
+```bash
+gh workflow run images.yml --ref main -f platform=- -f edt=- -f tools=true -f publish=false
+gh workflow run images.yml --ref main -f platform=8.3.27 -f edt=- -f publish=false
+gh workflow run images.yml --ref main -f platform=8.3.27.2490 -f edt=- -f publish=true -f new_only=true
+```
+
+Пустое поле `platform` или `edt` означает список из `versions.json`. Дефис отключает соответствующую группу. Разделяйте версии пробелами. Линейка обновляет и полный тег, и короткий. Точная версия обновляет только полный тег. С `new_only=true` пропускаются комплекты, у которых есть все запрошенные теги и совпадают манифесты полной версии и линейки. Если изменился рецепт, для принудительной пересборки оставьте `new_only=false`.
+
+Проверки выполняются отдельно в каждом задании перед отправкой его образов. [Скрипт публикации](scripts/publish.sh) сначала отправляет в пакет с ПО 1С пустой образ `visibility-check` и проверяет анонимный доступ. Только ответы 401 и 403 разрешают отправку образов с 1С. В `onescript`, `downloader` и `ci` скрипт проверяет отсутствие каталогов дистрибутива и установленной 1С. Видимость пакетов скрипт не меняет.
+
+## Проверить локально
+
+Нужны Bash, Docker с BuildKit, Git, jq и GNU coreutils. Для контроля плана и проверки дисплея учётная запись 1С не нужна.
+
+```bash
+bash tests/plan.sh
+bash tests/display/run.sh
+bash scripts/build.sh tools > /tmp/onec-tools.txt
+bash tests/smoke.sh /tmp/onec-tools.txt
+docker compose --profile '*' config --quiet
+kubectl kustomize deploy/kubernetes
+```
+
+Для проверки платформы или EDT передайте в `tests/smoke.sh` файл с тегами, которые напечатал [скрипт сборки](scripts/build.sh). Для примеров сборки из своего дистрибутива см. [README](README.md#сборка).
