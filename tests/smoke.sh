@@ -79,11 +79,21 @@ server() {
 	expect "$image: ibcmd --version" "${version//./\\.}" "$image" ibcmd --version
 	serves "$image: ragent и ras" '^cluster +:' 'rac cluster list localhost:1545' "$image"
 	serves "$image: crserver" ':1542 ' 'ss -ltn | grep ":1542 "' "$image" crserver
-	expect "$image: ibsrv отвечает по HTTP" '^[1-5][0-9][0-9]$' "$image" bash -c '
+	standalone "$image"
+}
+
+# ibsrv есть и в серверном, и в клиентском образах. Проверяем реальный запуск,
+# так как ldd не видит зависимостей процессов, которые сервер запускает сам.
+standalone() {
+	local image=$1
+	expect "$image: ibsrv отвечает по HTTP" '^[2-4][0-9][0-9]$' "$image" bash -c '
+		ulimit -c 0
 		ibcmd infobase create --db-path=/tmp/ib >/dev/null || exit 1
 		ibsrv --db-path=/tmp/ib --data=/tmp/data --port=8314 >/tmp/ibsrv.log 2>&1 &
+		pid=$!
 		for i in $(seq 1 60); do
-			code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8314/) && [ "$code" != 000 ] && { echo "$code"; exit 0; }
+			kill -0 "$pid" 2>/dev/null || break
+			code=$(curl --max-time 3 -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8314/) && [[ $code == [2-4]?? ]] && { echo "$code"; exit 0; }
 			sleep 1
 		done
 		cat /tmp/ibsrv.log; exit 1'
@@ -92,6 +102,7 @@ server() {
 client() {
 	local image=$1 version=$2
 	expect "$image: ibcmd --version" "${version//./\\.}" "$image" ibcmd --version
+	standalone "$image"
 	expect "$image: ibcmd: файловая база" 'ok$' "$image" bash -c \
 		'ibcmd infobase create --db-path=/tmp/ib >/dev/null && test -f /tmp/ib/1Cv8.1CD && echo ok'
 	# Без лицензии конфигуратор доходит до её проверки: значит, клиентские библиотеки на месте

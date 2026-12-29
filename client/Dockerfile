@@ -78,6 +78,11 @@ COPY --from=install /opt/1cv8 /opt/1cv8
 # Системных библиотек должно хватать всем программам и модулям платформы
 RUN <<'EOF'
 cd /opt/1cv8/current
+if [ ! -e jre ] && dpkg --compare-versions "$ONEC_VERSION" ge 8.5; then
+	java=$(readlink -f /usr/bin/java)
+	ln -s "${java%/bin/java}" jre
+	./jre/bin/java -version
+fi
 missing=$(find . -maxdepth 1 -type f \( -name '*.so*' -o -perm -u+x \) -print0 |
 	LD_LIBRARY_PATH=$PWD xargs -0 -n1 sh -c 'ldd "$0" 2>/dev/null | sed -n "s|.* => not found|$0: &|p"')
 if [ -n "$missing" ]; then

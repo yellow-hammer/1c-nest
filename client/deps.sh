@@ -22,6 +22,10 @@ if [ "$stage" = runtime ]; then
 		libwebkit2gtk-4.0-37 libglu1-mesa libsm6 libxxf86vm1 libcups2 libgsf-1-114 libodbc1
 		xvfb xauth dbus-x11 tini libnss-wrapper
 	)
+	# В клиентском образе тоже есть ibsrv с полнотекстовым поиском.
+	if dpkg --compare-versions "$version" ge 8.5; then
+		packages+=(openjdk-17-jre-headless)
+	fi
 fi
 if [ "$webkit1" = 1 ]; then
 	packages+=(
