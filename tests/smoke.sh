@@ -22,13 +22,13 @@ fail() {
 
 # $1 - название, $2 - ожидаемый фрагмент вывода (регулярное выражение), дальше docker run
 expect() {
-	local name=$1 pattern=$2 out container
+	local name=$1 pattern=$2 out container rc=0
 	shift 2
 	runs=$((runs + 1))
 	container="1c-nest-smoke-$$-$runs"
-	out=$(timeout 600 docker run --rm --name "$container" "$@" 2>&1)
+	out=$(timeout 1800 docker run --rm --name "$container" "$@" 2>&1) || rc=$?
 	docker rm -f "$container" >/dev/null 2>&1
-	if grep -qiE "$pattern" <<<"$out"; then
+	if [ "$rc" = 0 ] && grep -qiE "$pattern" <<<"$out"; then
 		pass "$name"
 	else
 		fail "$name" "$out"
@@ -38,7 +38,7 @@ expect() {
 # Служба в контейнере: $1 - название, $2 - ожидаемый фрагмент вывода, $3 - команда проверки,
 # которая повторяется в контейнере до успеха; дальше docker run -d
 serves() {
-	local name=$1 pattern=$2 probe=$3 out container
+	local name=$1 pattern=$2 probe=$3 out container rc=0
 	shift 3
 	runs=$((runs + 1))
 	container="1c-nest-smoke-$$-$runs"
@@ -46,8 +46,8 @@ serves() {
 		fail "$name"
 		return
 	fi
-	out=$(timeout 300 docker exec "$container" sh -c "for i in \$(seq 1 60); do $probe && exit 0; sleep 2; done; exit 1" 2>&1)
-	if grep -qiE "$pattern" <<<"$out"; then
+	out=$(timeout 300 docker exec "$container" sh -c "for i in \$(seq 1 60); do $probe && exit 0; sleep 2; done; exit 1" 2>&1) || rc=$?
+	if [ "$rc" = 0 ] && grep -qiE "$pattern" <<<"$out"; then
 		pass "$name"
 	else
 		fail "$name" "$out
@@ -171,6 +171,7 @@ edt() {
 		test -f /tmp/xml/Configuration.xml && echo ok'
 }
 
+[ -s "$list" ] || { echo "Пустой список образов"; exit 1; }
 mapfile -t images <"$list"
 for image in "${images[@]}"; do
 	[ -n "$image" ] || continue
@@ -179,8 +180,13 @@ for image in "${images[@]}"; do
 	case ${repo##*/} in
 	onescript) onescript "$image" ;;
 	downloader) downloader "$image" ;;
+	ci)
+		onescript "$image"
+		expect "$image: инструменты" 'ok$' "$image" bash -c \
+			'git --version && gitsync --version && yard --version && jq --version && python3 --version && echo ok'
+		;;
 	server) server "$image" "${tag%%-*}" ;;
-	client) client "$image" "${tag%%-*}" ;;
+	platform) client "$image" "${tag%%-*}" ;;
 	client-vnc) client_vnc "$image" ;;
 	vrunner) vrunner "$image" ;;
 	edt) edt "$image" "$tag" ;;

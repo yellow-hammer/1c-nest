@@ -102,37 +102,59 @@ start_private_xvfb() {
 }
 
 vnc_stack_alive() {
-	[ -s "$1/xvfb.pid" ] && kill -0 "$(cat "$1/xvfb.pid")" 2>/dev/null
+	for service in xvfb wm x11vnc web; do
+		[ -s "$1/$service.pid" ] && kill -0 "$(cat "$1/$service.pid")" 2>/dev/null || return 1
+	done
 }
 
 launch_vnc_stack() {
 	dir=$1
+	if [ -n "${VNC_PASSWORD_FILE:-}" ]; then
+		VNC_PASSWORD=$(cat "$VNC_PASSWORD_FILE") || return 1
+		[ -n "$VNC_PASSWORD" ] || { log 'Файл пароля VNC пуст'; return 1; }
+	fi
+	if [ -n "${VNC_PASSWORD:-}" ]; then
+		x11vnc -storepasswd "$VNC_PASSWORD" "$dir/passwd" >/dev/null 2>&1 || return 1
+		set -- -rfbauth "$dir/passwd"
+	else
+		set -- -nopw
+	fi
+	unset VNC_PASSWORD VNC_PASSWORD_FILE
 	: >"$dir/display"
 	setsid Xvfb "${ONEC_NEST_VNC_DISPLAY:-:0}" -displayfd 5 -screen 0 "$screen" -nolisten tcp \
 		5>"$dir/display" >"$dir/xvfb.log" 2>&1 </dev/null 8>&- &
 	echo $! >"$dir/xvfb.pid"
 	await_display "$dir/display" "$(cat "$dir/xvfb.pid")" "$dir/xvfb.log" || return 1
 	setsid fluxbox >"$dir/wm.log" 2>&1 </dev/null 8>&- &
-	if [ -n "${VNC_PASSWORD:-}" ]; then
-		x11vnc -storepasswd "$VNC_PASSWORD" "$dir/passwd" >/dev/null 2>&1
-		set -- -rfbauth "$dir/passwd"
-	else
-		set -- -nopw
-	fi
-	# x11vnc сам отдаёт страницы noVNC и принимает WebSocket на порту VNC
-	setsid x11vnc -display "$DISPLAY" -rfbport "$vnc_port" -httpdir /usr/share/novnc -httpport "$web_port" \
+	echo $! >"$dir/wm.pid"
+	setsid x11vnc -display "$DISPLAY" -rfbport "$vnc_port" \
 		-noipv6 -forever -shared -quiet "$@" >"$dir/x11vnc.log" 2>&1 </dev/null 8>&- &
+	echo $! >"$dir/x11vnc.pid"
+	setsid websockify --web /usr/share/novnc "$web_port" "127.0.0.1:$vnc_port" \
+		>"$dir/web.log" 2>&1 </dev/null 8>&- &
+	echo $! >"$dir/web.pid"
+	tries=0
+	while [ "$tries" -lt 100 ] && vnc_stack_alive "$dir"; do
+		if curl --max-time 1 -fs "http://127.0.0.1:$web_port/vnc.html" >/dev/null &&
+			ss -H -ltn "sport = :$vnc_port" | grep -q .; then
+			return 0
+		fi
+		tries=$((tries + 1))
+		sleep 0.1
+	done
+	log "Проверьте журналы VNC в $dir"
+	return 1
 }
 
 start_vnc_stack() {
 	dir=/tmp/1c-nest-vnc
 	vnc_port=${VNC_PORT:-5900}
 	web_port=${NOVNC_PORT:-6080}
-	mkdir -p "$dir" 2>/dev/null || return 1
+	[ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null || [ -d "$dir" ] || return 1
 	# ошибка перенаправления у exec завершила бы всю обёртку
 	[ -w "$dir/lock" ] || { [ ! -e "$dir/lock" ] && [ -w "$dir" ]; } || return 1
 	exec 8>"$dir/lock"
-	flock 8
+	flock 8 || return 1
 	if vnc_stack_alive "$dir"; then
 		DISPLAY=${ONEC_NEST_VNC_DISPLAY:-:0}
 		export DISPLAY
@@ -184,17 +206,14 @@ none) ;;
 *)
 	if [ -n "${DISPLAY:-}" ]; then
 		:
-	elif [ "${ONEC_NEST_VNC:-0}" = 1 ] && start_vnc_stack; then
-		:
+	elif [ "${ONEC_NEST_VNC:-0}" = 1 ]; then
+		start_vnc_stack || { log 'VNC не запустился'; exit 1; }
 	else
-		if [ "${ONEC_NEST_VNC:-0}" = 1 ]; then
-			log 'VNC не поднялся, окна клиента видны не будут'
-		fi
 		start_private_xvfb || log 'Xvfb не поднялся, команда идёт без дисплея'
 	fi
 	;;
 esac
-unset VNC_PASSWORD
+unset VNC_PASSWORD VNC_PASSWORD_FILE
 # Шина, которую клиент 1С поднимает сам, живёт до закрытия дисплея и держала бы запуск
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
 	DBUS_SESSION_BUS_ADDRESS=disabled:

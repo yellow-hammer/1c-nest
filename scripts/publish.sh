@@ -2,17 +2,28 @@
 # Публикация образов в ghcr.io.
 #   publish.sh <файл со списком образов от build.sh> [<версия> <линейка>]
 # С линейкой каждый образ получает и её тег: vrunner:8.3.27.2342-vnc -> vrunner:8.3.27-vnc.
-# Пакеты onescript и downloader открытые: в их образах не должно быть файлов 1С.
+# Пакеты onescript, downloader и ci открытые: в их образах не должно быть файлов 1С.
 # Остальные пакеты перед отправкой проверяются: без входа они должны быть недоступны,
 # иначе образы с платформой 1С стали бы публичными.
 set -euo pipefail
 shopt -s inherit_errexit
 
+if [ "${GITHUB_REF:-}" != refs/heads/main ] || [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
+	echo 'Публикация разрешена только из main' >&2
+	exit 1
+fi
 list=${1:?файл со списком образов}
 version=${2:-}
 line=${3:-}
-public=' onescript downloader '
+public=' onescript downloader ci '
 mapfile -t images <"$list"
+[ "${#images[@]}" -gt 0 ] || exit 1
+for image in "${images[@]}"; do
+	[[ $image == "ghcr.io/${GITHUB_REPOSITORY,,}/"*:* ]] || { echo "Чужой реестр или пакет: $image" >&2; exit 1; }
+	if [ -n "$line" ]; then
+		[[ $line == "${version%.*}" && ${image##*:} == "$version"* ]] || exit 1
+	fi
+done
 
 is_public() {
 	[[ $public == *" ${1##*/} "* ]]
@@ -78,6 +89,6 @@ done
 
 for repo in $repos; do
 	if is_public "$repo" && [ "$(anonymous "$repo")" != 200 ]; then
-		echo "::notice::Пакет ${repo#ghcr.io/} пока закрыт: в его настройках нужна видимость Public"
+		echo "${repo#ghcr.io/}: пакет доступен по правам организации"
 	fi
 done

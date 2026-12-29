@@ -1,6 +1,6 @@
 #!/bin/bash
 # Сборка образов из кубиков.
-#   build.sh tools               onescript 2.1.0 и 1.9.4, downloader
+#   build.sh tools               onescript 2.2.1 и 1.9.4, downloader и ci
 #   build.sh platform <версия>   server, client, client-vnc и vrunner во всех вариантах
 #   build.sh edt <версия>        1C:EDT
 # Дистрибутив скачивается при сборке с учётной записью из ONEC_LOGIN и ONEC_PASSWORD загрузчиком
@@ -13,11 +13,14 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+if command -v cygpath >/dev/null; then
+	root=$(cygpath -m "$root")
+fi
 prefix=${IMAGE_PREFIX:-1c-nest}
 changed=" ${CHANGED:-all} "
-onescript=2.1.0
+onescript=2.2.1
 onescript_legacy=1.9.4
-vrunner_legacy=2.6.1
+vrunner_legacy=2.6.2
 
 labels=()
 if [ -n "${IMAGE_SOURCE:-}" ]; then
@@ -86,6 +89,7 @@ tools() {
 	build "$prefix/onescript:$onescript" "$root/onescript"
 	build "$prefix/onescript:$onescript_legacy" --build-arg ONESCRIPT_VERSION="$onescript_legacy" "$root/onescript"
 	build "$prefix/downloader:latest" --build-arg BASE_IMAGE="$prefix/onescript:$onescript" "$root/downloader"
+	build "$prefix/ci:$onescript" --build-arg BASE_IMAGE="$prefix/downloader:latest" "$root/ci"
 }
 
 # vanessa-runner 3 и 2 поверх образа $2; $3 дописывается к тегам
@@ -103,7 +107,7 @@ vrunners() {
 
 platform() {
 	local version=$1
-	local server="$prefix/server:$version" client="$prefix/client:$version" vnc="$prefix/client-vnc:$version"
+	local server="$prefix/server:$version" client="$prefix/platform:$version" vnc="$prefix/client-vnc:$version"
 	local runner=0 new_client=0 new_vnc=0
 	if changed onescript || changed vrunner; then
 		runner=1

@@ -37,7 +37,7 @@ affected() {
 	fi
 	while IFS= read -r file; do
 		case $file in
-		server/* | client/* | vnc/* | onescript/* | downloader/* | vrunner/* | edt/*) cubes+=("${file%%/*}") ;;
+		server/* | client/* | vnc/* | ci/* | onescript/* | downloader/* | vrunner/* | edt/*) cubes+=("${file%%/*}") ;;
 		tests/fixtures/*) cubes+=(edt) ;;
 		scripts/* | tests/smoke.sh | versions.json | .github/workflows/images.yml)
 			echo all
@@ -57,44 +57,63 @@ has() {
 	return 1
 }
 
-# Опубликована ли версия целиком: первый и последний образы, которые отправляет публикация
+# Прерванная отправка может оставить произвольную часть тегов, включая алиасы линейки.
 published() {
-	local kind=$1 version=$2 prefix image
+	local kind=$1 version=$2 line=$3 prefix name tag ref manifest exact_manifest
+	local -a names
 	prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
 	case $kind in
-	platform) set -- "$prefix/server:$version" "$prefix/vrunner:$version-vrunner2-vnc" ;;
-	edt) set -- "$prefix/edt:$version" ;;
+	platform) names=(server platform client-vnc vrunner vrunner:-vnc vrunner:-vrunner2 vrunner:-vrunner2-vnc) ;;
+	edt) names=(edt) ;;
 	esac
-	for image; do
-		docker manifest inspect "$image" >/dev/null 2>&1 || return 1
+	for name in "${names[@]}"; do
+		for tag in "$version" "$line"; do
+			[ -n "$tag" ] || continue
+			ref="$prefix/${name%:*}:$tag"
+			if [[ $name == *:* ]]; then ref+="${name#*:}"; fi
+			manifest=$(docker manifest inspect "$ref" 2>/dev/null) || return 1
+			if [ "$tag" = "$version" ]; then
+				exact_manifest=$manifest
+			elif [ "$manifest" != "$exact_manifest" ]; then
+				return 1
+			fi
+		done
 	done
 }
 
 # $1 - platform или edt, $2 - запрошенное; печатает JSON-массив {version, line}
 resolve() {
-	local kind=$1 requested=$2 exact item version line result='[]'
+	local kind=$1 requested=$2 exact series item version line result='[]'
 	case $kind in
-	platform) exact='^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' ;;
-	edt) exact='^[0-9]{4}\.[0-9]+\.[0-9]+$' ;;
+	platform) series='^[0-9]+\.[0-9]+\.[0-9]+$'; exact='^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' ;;
+	edt) series='^[0-9]{4}\.[0-9]+$'; exact='^[0-9]{4}\.[0-9]+\.[0-9]+$' ;;
 	esac
 	if [ -z "$requested" ]; then
 		requested=$(jq -r --arg kind "$kind" '.[$kind] | join(" ")' versions.json)
 	fi
 	[ "$requested" = - ] && requested=
+	set -f
 	for item in $requested; do
 		if [[ $item =~ $exact ]]; then
 			version=$item
 			line=
-		else
+		elif [[ $item =~ $series ]]; then
 			version=$(docker run --rm -e ONEC_LOGIN -e ONEC_PASSWORD "${DOWNLOADER_IMAGE:?}" latest "$kind" "$item")
 			line=$item
+			if ! [[ $version =~ $exact && ${version%.*} == "$line" ]]; then
+				echo "Ошибка определения сборки $kind $line" >&2
+				return 1
+			fi
+		else
+			echo "Неверная версия $kind: $item" >&2
+			return 1
 		fi
-		if [ "$new_only" = true ] && published "$kind" "$version"; then
+		if [ "$new_only" = true ] && published "$kind" "$version" "$line"; then
 			echo "$kind $item: $version уже опубликована" >&2
 			continue
 		fi
 		echo "$kind $item: $version" >&2
-		result=$(jq -c --arg v "$version" --arg l "$line" '. + [{version: $v, line: $l}] | unique_by(.version)' <<<"$result")
+		result=$(jq -c --arg v "$version" --arg l "$line" 'if any(.[]; .version == $v) then map(if .version == $v and $l != "" then .line = $l else . end) else . + [{version: $v, line: $l}] end' <<<"$result")
 	done
 	echo "$result"
 }
@@ -107,7 +126,7 @@ publish=false
 new_only=${NEW_ONLY:-false}
 case $EVENT in
 schedule)
-	publish=true
+	[ "${REF:-}" != refs/heads/main ] || publish=true
 	new_only=true
 	;;
 workflow_dispatch)
@@ -122,11 +141,11 @@ workflow_dispatch)
 	;;
 *)
 	if [ "$EVENT" = push ]; then
-		publish=true
+		[ "${REF:-}" != refs/heads/main ] || publish=true
 		BASE=$(last_published)
 	fi
 	changed=$(affected)
-	has onescript downloader && tools=true
+	has ci onescript downloader && tools=true
 	has server client vnc onescript vrunner || platform=-
 	has edt || edt=-
 	;;

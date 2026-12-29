@@ -7,14 +7,15 @@
 ARG BASE_IMAGE
 
 FROM ${BASE_IMAGE}
-# Из пакета novnc берётся только статика: страницы отдаёт x11vnc
+# Из пакета novnc берётся только статика: HTTP и WebSocket обслуживает websockify на одном порту
 RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends x11vnc fluxbox hsetroot \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends x11vnc fluxbox hsetroot websockify xterm fonts-dejavu-mono \
  && cd /tmp \
  && apt-get download novnc \
  && dpkg-deb -x novnc_*.deb /tmp/novnc \
  && mv /tmp/novnc/usr/share/novnc /usr/share/novnc \
  && rm -rf /tmp/novnc /tmp/novnc_*.deb /var/lib/apt/lists/*
-COPY --chmod=0644 index.vnc /usr/share/novnc/index.vnc
+COPY --chmod=0644 index.html /usr/share/novnc/index.html
 ENV ONEC_NEST_VNC=1
 EXPOSE 5900 6080
+CMD ["1c-nest-display", "xterm", "-fa", "DejaVu Sans Mono", "-fs", "13", "-geometry", "100x32"]

@@ -44,7 +44,7 @@ build() {
 		docker build -q --build-arg BASE_IMAGE=$T/runtime --build-arg ONESCRIPT_VERSION=1.9.4 -t $T/onescript1 onescript &&
 		docker build -q --build-arg BASE_IMAGE=$T/runtime-vnc -t $T/onescript-vnc onescript &&
 		docker build -q --build-arg BASE_IMAGE=$T/onescript -t $T/vrunner vrunner &&
-		docker build -q --build-arg BASE_IMAGE=$T/onescript1 --build-arg VRUNNER_VERSION=2.6.1 -t $T/vrunner2 vrunner &&
+		docker build -q --build-arg BASE_IMAGE=$T/onescript1 --build-arg VRUNNER_VERSION=2.6.2 -t $T/vrunner2 vrunner &&
 		docker build -q --build-arg BASE_IMAGE=$T/onescript-vnc -t $T/vnc vrunner &&
 		docker build -q --build-arg BASE=$T/vrunner -t $X tests/display &&
 		docker build -q --build-arg BASE=$T/vnc -t $V tests/display
@@ -55,8 +55,8 @@ build >/dev/null || {
 }
 
 echo '--- OneScript и vanessa-runner'
-check vrunner3-version "$(docker run --rm $T/vrunner --version 2>&1 | tail -1)" 3.0.2
-check vrunner2-version "$(docker run --rm $T/vrunner2 version 2>&1 | tail -1)" 2.6.1
+check vrunner3-version "$(docker run --rm $T/vrunner --version 2>&1 | tail -1)" 3.2.0
+check vrunner2-version "$(docker run --rm $T/vrunner2 version 2>&1 | tail -1)" 2.6.2
 check vrunner3-russian "$(docker run --rm --entrypoint /bin/sh $T/vrunner -c \
 	'printf "А = 1 / 0;\n" >/tmp/e.os; oscript /tmp/e.os 2>&1 | grep -c "Ошибка в строке"')" 1
 check user "$(docker run --rm --entrypoint /usr/local/bin/1c-nest-display $T/vrunner id -un)" usr1cv8
@@ -68,7 +68,7 @@ check private-xdpyinfo "$(echo "$out" | grep -c 'name of display')" 1
 check home "$(echo "$out" | head -1 | sed 's/.*HOME=\([^ ]*\).*/\1/')" /home/usr1cv8
 docker run --rm $X check 3 >/dev/null
 check exit-code $? 3
-check version-bypass "$(docker run --rm --entrypoint sh $X -c 'vrunner --version; pgrep -c Xvfb')" "$(printf '3.0.2\n0')"
+check version-bypass "$(docker run --rm --entrypoint sh $X -c 'vrunner --version; pgrep -c Xvfb')" "$(printf '3.2.0\n0')"
 check sequence-cleanup "$(docker run --rm --entrypoint /bin/sh $X -c \
 	'vrunner check >/dev/null && vrunner check >/dev/null; pgrep -c Xvfb; ls /tmp | grep -c 1c-nest-xvfb')" "$(printf '0\n0')"
 docker run --rm --entrypoint /bin/sh $X -c 'vrunner check 5 >/dev/null && vrunner check >/dev/null'
@@ -108,15 +108,15 @@ echo '--- сигналы'
 stop_case() {
 	local name=$1 how=$2 t code
 	shift 2
-	docker run -d --name "nest-$name" -v "$MARK_MOUNT:/mark" "$@" >/dev/null
+	docker run -d --name "nest-$$-$name" -v "$MARK_MOUNT:/mark" "$@" >/dev/null
 	sleep 3
 	t=$(ms)
 	case $how in
-	TERM) docker stop -t 10 "nest-$name" >/dev/null ;;
-	*) docker kill -s "$how" "nest-$name" >/dev/null && docker wait "nest-$name" >/dev/null ;;
+	TERM) docker stop -t 10 "nest-$$-$name" >/dev/null ;;
+	*) docker kill -s "$how" "nest-$$-$name" >/dev/null && docker wait "nest-$$-$name" >/dev/null ;;
 	esac
-	code=$(docker inspect -f '{{.State.ExitCode}}' "nest-$name")
-	docker rm -f "nest-$name" >/dev/null
+	code=$(docker inspect -f '{{.State.ExitCode}}' "nest-$$-$name")
+	docker rm -f "nest-$$-$name" >/dev/null
 	echo "$code;$(($(ms) - t));$(tr '\n' '|' 2>/dev/null <"$MARK/$name")"
 }
 stop_check() {
@@ -135,21 +135,26 @@ for sig in INT HUP; do
 done
 
 echo '--- VNC'
-docker rm -f nest-vnc >/dev/null 2>&1
-docker run -d --name nest-vnc -p 127.0.0.1:6080:6080 -p 127.0.0.1:5900:5900 $V gui 120 >/dev/null
+name="nest-vnc-$$"
+docker run -d --name "$name" -p 127.0.0.1::6080 -p 127.0.0.1::5900 $V gui 120 >/dev/null || exit 1
+web=$(docker port "$name" 6080)
+rfb=$(docker port "$name" 5900)
 for _ in $(seq 1 40); do
-	[ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:6080/)" = 200 ] && break
+	[ "$(curl -s -o /dev/null -w '%{http_code}' "http://$web"/)" = 200 ] && break
 	sleep 0.5
 done
-check vnc-root "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:6080/)" 200
-check vnc-port-substituted "$(curl -s http://localhost:6080/ | grep -c "port: '5900'")" 1
-check vnc-html "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:6080/vnc.html)" 200
-check vnc-rfb "$(curl -s --max-time 2 telnet://localhost:5900 | head -c 12)" 'RFB 003.008'
+check vnc-root "$(curl -s -o /dev/null -w '%{http_code}' "http://$web"/)" 200
+check vnc-redirect "$(curl -s "http://$web"/ | grep -c "location.replace")" 1
+check vnc-html "$(curl -s -o /dev/null -w '%{http_code}' "http://$web"/vnc.html)" 200
+check vnc-rfb "$(curl -s --max-time 2 "telnet://$rfb" | head -c 12)" 'RFB 003.008'
 check vnc-websocket "$(curl -s -i --max-time 2 -H 'Origin: http://localhost:6080' -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
 	-H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Protocol: binary' \
-	http://localhost:5900/ | head -1 | tr -d '\r')" 'HTTP/1.1 101 Switching Protocols'
-check vnc-no-popup "$(docker exec nest-vnc sh -c 'pgrep -c xmessage')" 0
-docker rm -f nest-vnc >/dev/null
+	"http://$web/websockify" | head -1 | cut -d" " -f2)" 101
+check vnc-no-password-file "$(docker run --rm -e VNC_PASSWORD_FILE=/missing $V check 2>/dev/null; echo $?)" 1
+check vnc-file "$(docker run --rm --entrypoint sh $V -c \
+	'echo demo1234 >/tmp/password && VNC_PASSWORD_FILE=/tmp/password vrunner check >/dev/null && test -s /tmp/1c-nest-vnc/passwd && echo ok')" ok
+check vnc-no-popup "$(docker exec "$name" sh -c 'pgrep -c xmessage')" 0
+docker rm -f "$name" >/dev/null
 check vnc-sequence-reuse "$(docker run --rm --entrypoint /bin/sh $V -c \
 	'vrunner check >/dev/null 2>&1 && vrunner check >/dev/null 2>&1; echo $(pgrep -c Xvfb) $(pgrep -c x11vnc)')" '1 1'
 check vnc-concurrent "$(docker run --rm --entrypoint /bin/sh $V -c \

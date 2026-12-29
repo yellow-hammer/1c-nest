@@ -1,0 +1,64 @@
+name: 1c-nest
+x-server: &server
+  image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/server:${ONEC_VERSION:-8.3.27}
+  user: "999:999"
+  stop_grace_period: 45s
+  environment:
+    HOME: /home/usr1cv8
+
+services:
+  cluster:
+    <<: *server
+    hostname: cluster
+    volumes:
+      - cluster:/home/usr1cv8/.1cv8
+    healthcheck:
+      test: ["CMD", "rac", "cluster", "list", "localhost:1545"]
+      start_period: 30s
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  storage:
+    <<: *server
+    profiles: [storage]
+    command: ["crserver"]
+    volumes:
+      - storage:/home/usr1cv8/.1cv8
+    healthcheck:
+      test: ["CMD-SHELL", "ss -H -ltn 'sport = :1542' | grep -q ."]
+      interval: 10s
+
+  desktop:
+    profiles: [desktop]
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/client-vnc:${ONEC_VERSION:-8.3.27}
+    user: "999:999"
+    environment:
+      VNC_PASSWORD_FILE: /run/secrets/vnc
+      ONEC_NEST_SCREEN: ${ONEC_NEST_SCREEN:-1440x900x24}
+    secrets: [vnc]
+    ports:
+      - "127.0.0.1:${NOVNC_PORT:-6080}:6080"
+    volumes:
+      - desktop:/workspace
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:6080/vnc.html"]
+      interval: 10s
+
+  runner:
+    profiles: [ci]
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/vrunner:${ONEC_VERSION:-8.3.27}${RUNNER_SUFFIX:-}
+    volumes:
+      - type: bind
+        source: ${PROJECT_DIR:-.}
+        target: /workspace
+        bind:
+          create_host_path: false
+
+volumes:
+  cluster:
+  storage:
+  desktop:
+secrets:
+  vnc:
+    file: ${VNC_PASSWORD_FILE:-./.vnc-password}

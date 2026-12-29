@@ -4,7 +4,7 @@
 #   docker run --rm -e ONEC_LOGIN -e ONEC_PASSWORD -v "$PWD/distr:/distr" downloader platform 8.3.27.2342 /distr
 # Этим образом скачивают дистрибутив образы с платформой и EDT, см. стадию distr в их Dockerfile.
 
-ARG BASE_IMAGE=ghcr.io/yellow-hammer/1c-nest/onescript:2.1.0
+ARG BASE_IMAGE=ghcr.io/yellow-hammer/1c-nest/onescript:2.2.1
 
 FROM ${BASE_IMAGE}
 ARG YARD_VERSION=1.14.0

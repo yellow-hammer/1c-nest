@@ -12,7 +12,7 @@ on:
         required: false
         default: ''
       tools:
-        description: 'Собрать onescript и downloader'
+        description: 'Собрать OneScript, загрузчик и инструменты CI'
         type: boolean
         default: false
       publish:
@@ -31,6 +31,7 @@ on:
       - 'server/**'
       - 'client/**'
       - 'vnc/**'
+      - 'ci/**'
       - 'onescript/**'
       - 'downloader/**'
       - 'vrunner/**'
@@ -45,6 +46,7 @@ on:
       - 'server/**'
       - 'client/**'
       - 'vnc/**'
+      - 'ci/**'
       - 'onescript/**'
       - 'downloader/**'
       - 'vrunner/**'
@@ -58,14 +60,14 @@ on:
 permissions: {}
 
 concurrency:
-  group: images-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'workflow_dispatch' && github.run_id || 'publish' }}
+  group: images-${{ github.event_name == 'pull_request' && github.ref || github.ref != 'refs/heads/main' && github.run_id || 'publish' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
     name: План
     # Без секретов организации дистрибутивы не скачать: запросы из форков не собираются
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
