@@ -18,7 +18,7 @@ on:
       publish:
         description: 'Опубликовать в ghcr.io'
         type: boolean
-        default: true
+        default: false
       new_only:
         description: 'Только новые сборки: версии, которые уже опубликованы, пропустить'
         type: boolean
@@ -33,6 +33,7 @@ on:
       - 'vnc/**'
       - 'ci/**'
       - 'onescript/**'
+      - '.github/actions/cache-onescript/**'
       - 'downloader/**'
       - 'vrunner/**'
       - 'edt/**'
@@ -48,6 +49,7 @@ on:
       - 'vnc/**'
       - 'ci/**'
       - 'onescript/**'
+      - '.github/actions/cache-onescript/**'
       - 'downloader/**'
       - 'vrunner/**'
       - 'edt/**'
@@ -86,6 +88,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - uses: ./.github/actions/cache-onescript
 
       - name: Собрать загрузчик
         run: |
@@ -134,6 +138,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/cache-onescript
 
       - name: Параметры образов
         run: |
@@ -189,6 +195,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/cache-onescript
 
       - name: Параметры образов
         run: |
@@ -251,6 +259,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/cache-onescript
 
       - name: Параметры образов
         run: |

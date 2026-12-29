@@ -26,7 +26,7 @@ jobs:
       - name: shellcheck
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo koalaman/shellcheck-alpine:v0.11.0 sh -c '
-            shellcheck scripts/*.sh client/deps.sh downloader/onec-download tests/*.sh tests/display/run.sh &&
+            shellcheck scripts/*.sh onescript/*.sh client/deps.sh downloader/onec-download tests/*.sh tests/display/run.sh &&
             shellcheck -s sh client/rootfs/usr/local/bin/1c-nest-display server/rootfs/usr/local/bin/1c-nest-server \
               vrunner/rootfs/usr/local/bin/vrunner edt/1cedtcli.in tests/display/fake-vrunner'
 
@@ -53,5 +53,6 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/cache-onescript
       - name: Проверить
         run: bash tests/display/run.sh

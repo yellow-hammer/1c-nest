@@ -10,6 +10,7 @@ export GITHUB_OUTPUT="$temp/output"
 cat > "$temp/docker" <<'STUB'
 #!/bin/bash
 case $1 in
+push|tag) echo "$*" >>"$PUSH_LOG" ;;
 run) echo "${RELEASE:-8.3.27.15}" ;;
 manifest)
 	[ "$3" != "${MISSING:-}" ] || exit 1
@@ -53,3 +54,37 @@ CHANGED=client bash scripts/build.sh platform 8.3.27.15 >"$temp/tags"
 [ "$(wc -l <"$temp/tags")" -eq 6 ]
 grep -Fx local/platform:8.3.27.15 "$temp/tags"
 if GITHUB_REF=refs/pull/42/merge bash scripts/publish.sh "$temp/tags"; then exit 1; fi
+
+# Разрешён только свой реестр. До проверки приватности можно отправить
+# только пустой проверочный образ. При сбое GHCR публикация закрыта.
+export GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=push IMAGE_SOURCE=https://github.com/org/1c-nest
+export PUSH_LOG="$temp/push"
+cat > "$temp/curl" <<'STUB'
+#!/bin/bash
+echo "${STATUS:-403}"
+STUB
+printf '#!/bin/sh\nexit 0\n' >"$temp/sleep"
+chmod +x "$temp/curl" "$temp/sleep"
+if bash scripts/publish.sh "$temp/tags"; then exit 1; fi
+[ ! -e "$PUSH_LOG" ]
+repo=ghcr.io/org/1c-nest/vrunner
+echo "$repo:8.3.27.15-vrunner2-vnc" >"$temp/tags"
+for status in 200 503; do
+	: >"$PUSH_LOG"
+	if STATUS=$status bash scripts/publish.sh "$temp/tags" 8.3.27.15 8.3.27 >"$temp/denied" 2>&1; then exit 1; fi
+	grep -q "^::error::" "$temp/denied"
+	[ "$(cat "$PUSH_LOG")" = "push -q $repo:visibility-check" ]
+done
+: >"$PUSH_LOG"
+bash scripts/publish.sh "$temp/tags" 8.3.27.15 8.3.27
+diff -u - "$PUSH_LOG" <<TAGS
+push -q $repo:visibility-check
+push -q $repo:8.3.27.15-vrunner2-vnc
+tag $repo:8.3.27.15-vrunner2-vnc $repo:8.3.27-vrunner2-vnc
+push -q $repo:8.3.27-vrunner2-vnc
+TAGS
+
+# Подменённый архив из кэша не должен попасть в слой образа.
+echo incorrect >"$temp/cache.zip"
+if LC_ALL=C bash onescript/download.sh 2.2.1 "$temp/cache.zip" >"$temp/sha" 2>&1; then exit 1; fi
+grep -q "cache.zip: FAILED" "$temp/sha"

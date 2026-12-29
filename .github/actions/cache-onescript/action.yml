@@ -1,0 +1,13 @@
+name: Архив OneScript
+description: Повторно использовать проверенный архив между заданиями матрицы образов
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      with:
+        path: onescript/OneScript-*.zip
+        key: onescript-linux-x64-${{ hashFiles('onescript/download.sh', 'onescript/Dockerfile') }}
+    - shell: bash
+      run: |
+        version=$(sed -n 's/^ARG ONESCRIPT_VERSION=//p' onescript/Dockerfile)
+        bash onescript/download.sh "$version" "onescript/OneScript-$version.zip"

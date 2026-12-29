@@ -39,7 +39,7 @@ affected() {
 		case $file in
 		server/* | client/* | vnc/* | ci/* | onescript/* | downloader/* | vrunner/* | edt/*) cubes+=("${file%%/*}") ;;
 		tests/fixtures/*) cubes+=(edt) ;;
-		scripts/* | tests/smoke.sh | versions.json | .github/workflows/images.yml)
+		scripts/* | tests/smoke.sh | versions.json | .github/workflows/images.yml | .github/actions/cache-onescript/*)
 			echo all
 			return
 			;;
