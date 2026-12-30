@@ -1,0 +1,47 @@
+{{- if .Values.web.enabled }}
+{{- $name := include "nest.name" . }}
+{{- if not (or .Values.cluster.enabled .Values.web.externalCluster .Values.web.vrdSecret) }}
+{{- fail "Включите cluster.enabled или задайте web.externalCluster / web.vrdSecret" }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-web
+spec:
+  selector: {app.kubernetes.io/name: {{ $name }}-web}
+  ports: [{name: http, port: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}-web}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}-web
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      {{- include "nest.pod" . | nindent 6 }}
+      containers:
+        - name: apache
+          image: "{{ .Values.registry }}/web:{{ .Values.platform }}"
+          {{- include "nest.container" . | nindent 10 }}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          env:
+            - {name: ONEC_CLUSTER, value: {{ default (printf "%s-cluster-0" $name) .Values.web.externalCluster | quote }}}
+            - {name: ONEC_IB, value: {{ .Values.bootstrap.infobase | quote }}}
+          {{- if .Values.web.vrdSecret }}
+            - {name: ONEC_VRD_FILE, value: /config/default.vrd}
+          volumeMounts: [{name: publication, mountPath: /config, readOnly: true}]
+      volumes:
+        - name: publication
+          secret:
+            secretName: {{ .Values.web.vrdSecret }}
+          {{- end }}
+{{- end }}

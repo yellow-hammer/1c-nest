@@ -26,7 +26,9 @@ xvfb-run -a "$EDT_HOME/1cedt" "${extra[@]}" -nosplash -consoleLog -noexit -data 
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for _ in {1..180}; do
-	if curl --noproxy '*' -fsS -m 2 http://127.0.0.1:8765/health >/dev/null 2>&1; then
+	# У разных выпусков проверка /health может требовать токен. Проверяем
+	# готовность HTTP здесь, далее выполняем настоящий MCP initialize.
+	if curl --noproxy '*' -sS -m 2 http://127.0.0.1:8765/health >/dev/null 2>&1; then
 		python3 /usr/local/bin/bridge.py "$@"
 		exit 0
 	fi

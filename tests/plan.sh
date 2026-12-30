@@ -79,7 +79,8 @@ for release in 2024.2.6 2025.2.6 2026.1.3; do
 		[ "$(wc -l <"$temp/edt")" -eq 4 ]
 	fi
 done
-EXECUTOR_DISTR="$temp" bash scripts/build.sh tools >"$temp/tools"
+PUSH_LOG="$temp/reuse" EXECUTOR_DISTR="$temp" bash scripts/build.sh tools >"$temp/tools"
+grep -Fx "tag test local/downloader:latest" "$temp/reuse"
 grep -Fx local/executor:3.0.2.2 "$temp/tools"
 grep -Fx local/postgres:17.11 "$temp/tools"
 MISSING=ghcr.io/org/1c-nest/web:8.3.27 NEW_ONLY=true plan

@@ -2,10 +2,14 @@
 ARG BASE_IMAGE=ghcr.io/yellow-hammer/1c-nest/downloader:latest
 FROM ${BASE_IMAGE}
 ARG GITSYNC_VERSION=3.9.2
+ARG GITSYNC_SHA256=7223302951502520ed9f1293ea1dba916509467bf294b49934283351af5448af
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git openssh-client python3 \
  && rm -rf /var/lib/apt/lists/* \
- && opm install "gitsync@${GITSYNC_VERSION}" \
+ && curl --retry 4 -fsSL "https://github.com/oscript-library/gitsync/releases/download/v$GITSYNC_VERSION/gitsync-$GITSYNC_VERSION.ospx" -o /tmp/gitsync.ospx \
+ && echo "$GITSYNC_SHA256  /tmp/gitsync.ospx" | sha256sum -c - \
+ && opm install /tmp/gitsync.ospx \
+ && rm /tmp/gitsync.ospx \
  && gitsync --version && yard --version
 WORKDIR /workspace
 LABEL org.opencontainers.image.title="OneScript CI, yard, gitsync"

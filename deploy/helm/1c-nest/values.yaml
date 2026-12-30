@@ -1,0 +1,38 @@
+registry: ghcr.io/yellow-hammer/1c-nest
+imagePullSecrets:
+  - name: ghcr
+pullPolicy: Always
+platform: "8.3.27"
+storageClass: ""
+cluster:
+  enabled: true
+  storage: 5Gi
+  licenseSecret: ""
+postgres:
+  enabled: false
+  version: "17.11"
+  storage: 10Gi
+  existingSecret: ""
+bootstrap:
+  enabled: false
+  database: demo
+  infobase: demo
+storage:
+  enabled: false
+  size: 5Gi
+web:
+  enabled: false
+  externalCluster: ""
+  vrdSecret: ""
+desktop:
+  enabled: false
+  existingSecret: ""
+  admin: false
+  screen: 1440x900x24
+test:
+  enabled: true
+  runnerSuffix: ""
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi

@@ -1,4 +1,6 @@
 /distr/
 /.env
 /.vnc-password
+/.pg-password
+/private/
 /onescript/OneScript-*.zip

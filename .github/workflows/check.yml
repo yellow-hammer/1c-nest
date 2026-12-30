@@ -26,7 +26,7 @@ jobs:
       - name: shellcheck
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo koalaman/shellcheck-alpine:v0.11.0 sh -c '
-            shellcheck scripts/*.sh onescript/*.sh client/deps.sh downloader/onec-download tests/*.sh tests/display/run.sh postgres/entrypoint.sh web/start.sh edt-mcp/start.sh jenkins/agent.sh test-utils/nircmd &&
+            shellcheck scripts/*.sh onescript/*.sh client/deps.sh downloader/onec-download tests/*.sh tests/display/run.sh server/rootfs/usr/local/bin/onec-init postgres/entrypoint.sh web/start.sh edt-mcp/start.sh jenkins/agent.sh test-utils/nircmd &&
             shellcheck -s sh client/rootfs/usr/local/bin/1c-nest-display server/rootfs/usr/local/bin/1c-nest-server \
               vrunner/rootfs/usr/local/bin/vrunner edt/1cedtcli.in tests/display/fake-vrunner'
 
@@ -36,6 +36,8 @@ jobs:
       - name: Проверить Compose и Kubernetes
         run: |
           docker compose --profile '*' config --quiet
+          bash tests/helm.sh
+          docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary < deploy/jenkins/pod.yaml
           kubectl kustomize deploy/kubernetes > "$RUNNER_TEMP/cluster.yaml"
           cat "$RUNNER_TEMP/cluster.yaml" <(echo '---') deploy/kubernetes/desktop.yaml <(echo '---') deploy/kubernetes/job.yaml |
             docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary

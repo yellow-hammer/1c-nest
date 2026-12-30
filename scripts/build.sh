@@ -103,7 +103,12 @@ executor() {
 tools() {
 	build "$prefix/onescript:$onescript" "$root/onescript"
 	build "$prefix/onescript:$onescript_legacy" --build-arg ONESCRIPT_VERSION="$onescript_legacy" "$root/onescript"
-	build "$prefix/downloader:latest" --build-arg BASE_IMAGE="$prefix/onescript:$onescript" "$root/downloader"
+	if [[ -n ${DOWNLOADER_IMAGE:-} ]]; then
+		docker tag "$DOWNLOADER_IMAGE" "$prefix/downloader:latest"
+		echo "$prefix/downloader:latest"
+	else
+		build "$prefix/downloader:latest" --build-arg BASE_IMAGE="$prefix/onescript:$onescript" "$root/downloader"
+	fi
 	build "$prefix/ci:$onescript" --build-arg BASE_IMAGE="$prefix/downloader:latest" "$root/ci"
 	build "$prefix/jenkins:$onescript" --build-arg BASE_IMAGE="$prefix/ci:$onescript" "$root/jenkins"
 	build "$prefix/postgres:17.11" "$root/postgres"

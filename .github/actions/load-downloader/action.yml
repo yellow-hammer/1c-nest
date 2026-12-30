@@ -1,0 +1,16 @@
+name: Загрузчик из задания планирования
+description: Получить проверенный в этом запуске образ yard без повторных установок через OPM
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: downloader
+        path: ${{ runner.temp }}/nest-download
+    - shell: bash
+      run: |
+        cd "$RUNNER_TEMP/nest-download"
+        sha256sum --check downloader.tar.gz.sha256
+        docker load -i downloader.tar.gz
+        echo 'DOWNLOADER_IMAGE=1c-nest-build/downloader' >> "$GITHUB_ENV"
+        rm downloader.tar.gz

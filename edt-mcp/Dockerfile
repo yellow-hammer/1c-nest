@@ -30,6 +30,7 @@ if [ "$MCP_PLUGIN" = codepilot ]; then
 -Dcodepilot.mcp.host.http.bindAddress=127.0.0.1
 -Dcodepilot.mcp.host.http.port=8765
 -Dcodepilot.mcp.host.policy.defaultMutationDecision=DENY
+-Dcodepilot.mcp.host.policy.exposedTools=*
 -Declipse.ignoreApp=true
 -Dosgi.noShutdown=true
 INI

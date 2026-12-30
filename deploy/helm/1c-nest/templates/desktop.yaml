@@ -1,0 +1,44 @@
+{{- if .Values.desktop.enabled }}
+{{- $name := include "nest.name" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-desktop
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}-desktop}
+  policyTypes: [Ingress]
+  ingress: []
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-desktop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}-desktop}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}-desktop
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      {{- include "nest.pod" . | nindent 6 }}
+      containers:
+        - name: desktop
+          {{- include "nest.container" . | nindent 10 }}
+          image: "{{ .Values.registry }}/{{ ternary "rac-gui" "client-vnc" .Values.desktop.admin }}:{{ .Values.platform }}"
+          env:
+            - {name: HOME, value: /home/usr1cv8}
+            - {name: RAS_ADDRESS, value: "{{ $name }}-cluster-0:1545"}
+            - {name: VNC_PASSWORD_FILE, value: /run/secrets/password}
+            - {name: ONEC_NEST_SCREEN, value: {{ .Values.desktop.screen | quote }}}
+          readinessProbe:
+            exec: {command: ["curl","-fsS","-o","/dev/null","http://127.0.0.1:6080/"]}
+          volumeMounts: [{name: password, mountPath: /run/secrets, readOnly: true}]
+      volumes:
+        - name: password
+          secret:
+            secretName: {{ required "Укажите desktop.existingSecret с ключом password" .Values.desktop.existingSecret }}
+{{- end }}

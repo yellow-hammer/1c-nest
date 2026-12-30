@@ -1,0 +1,27 @@
+#!/bin/bash
+# Только для одиночного кластера стенда с чистой PostgreSQL.
+set -euo pipefail
+endpoint=${RAS_ADDRESS:-cluster:1545}
+ref=${ONEC_IB:-demo}
+db=${ONEC_DB:-demo}
+host=${PGHOST:-postgres}
+[[ $ref =~ ^[[:alnum:]_.-]+$ && $db =~ ^[a-z][a-z0-9_]*$ && $host =~ ^[a-zA-Z0-9_.-]+$ ]] || exit 2
+for _ in {1..60}; do
+	clusters=$(rac cluster list "$endpoint" | awk '$1 == "cluster" {print $3}') && [[ -n $clusters ]] && break
+	sleep 2
+done
+if [[ ! $clusters =~ ^[0-9a-fA-F-]{36}$ ]]; then
+	echo "Для начальной настройки ожидается ровно один кластер на $endpoint" >&2
+	exit 1
+fi
+list=$(rac infobase summary list --cluster="$clusters" "$endpoint")
+if awk '$1 == "name" {print $3}' <<<"$list" | grep -Fxq "$ref"; then
+	echo "База $ref уже зарегистрирована"
+	exit 0
+fi
+password=$(cat "${POSTGRES_PASSWORD_FILE:-/run/secrets/postgres}")
+: "${password:?Пустой пароль PostgreSQL}"
+rac infobase create --cluster="$clusters" --name="$ref" --dbms=PostgreSQL --db-server="$host" \
+	--db-name="$db" --locale=ru_RU --db-user="${PGUSER:-postgres}" --db-pwd="$password" \
+	--create-database "$endpoint"
+rac infobase summary info --cluster="$clusters" --name="$ref" "$endpoint"

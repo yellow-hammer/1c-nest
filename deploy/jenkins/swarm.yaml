@@ -1,0 +1,20 @@
+version: "3.8"
+services:
+  agent:
+    image: ghcr.io/yellow-hammer/1c-nest/jenkins:8.3.27-vrunner
+    command: ["swarm", "-labels", "onec linux", "-executors", "1"]
+    environment:
+      JENKINS_URL: ${JENKINS_URL}
+      JENKINS_USER: ${JENKINS_USER}
+    secrets:
+      - source: jenkins
+        target: jenkins
+        uid: "10001"
+        mode: 0400
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.platform.os == linux, node.platform.arch == x86_64]
+secrets:
+  jenkins:
+    external: true

@@ -1,0 +1,36 @@
+#!/bin/bash
+# Интеграционный тест, использует только временные ресурсы собственного Compose-проекта.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${ONEC_VERSION:?Точная версия платформы}" "${IMAGE_PREFIX:?Префикс образов}"
+tmp=$(mktemp -d)
+export POSTGRES_PASSWORD_FILE="$tmp/password" ONEC_HTTP_PORT=0
+export ONEC_IB=demo ONEC_DB=demo ONEC_CLUSTER=cluster PG_VERSION=17.11
+project="nest-ci-$(cat /proc/sys/kernel/random/uuid)"
+stack=(docker compose --project-name "$project" -f compose.yaml --profile stack)
+# shellcheck disable=SC2329
+cleanup() {
+	"${stack[@]}" down -v --timeout 15
+	rm -f "$POSTGRES_PASSWORD_FILE"
+	rmdir "$tmp"
+}
+trap cleanup EXIT
+# Контейнеры работают под UID 999. На хосте файл находится в закрытом каталоге.
+cat /proc/sys/kernel/random/uuid >"$POSTGRES_PASSWORD_FILE"
+chmod 0444 "$POSTGRES_PASSWORD_FILE"
+if ! "${stack[@]}" up -d --pull never --wait --wait-timeout 300; then
+	"${stack[@]}" logs --tail 20
+	exit 1
+fi
+"${stack[@]}" run --rm --no-deps init | grep -F 'уже зарегистрирована'
+tables=$("${stack[@]}" exec -T postgres psql -d demo -Atc "select count(*) from pg_tables where schemaname='public'")
+((tables > 0))
+echo "В базе demo таблиц: $tables"
+"${stack[@]}" exec -T web curl -fsS http://127.0.0.1:8080/health
+# Apache должен обработать запрос модулем 1С и не отдать XML-дескриптор как файл.
+# shellcheck disable=SC2016 # переменные раскрываются в контейнере
+"${stack[@]}" exec -T web sh -ec '
+	code=$(curl -sS -m 90 -o /tmp/page -w "%{http_code}" http://127.0.0.1:8080/base/)
+	echo "HTTP /base/ $code"
+	case "$code" in 200|30[1278]|401) ;; *) exit 1 ;; esac
+	if grep -q "virtual-resource-system" /tmp/page; then exit 1; fi'

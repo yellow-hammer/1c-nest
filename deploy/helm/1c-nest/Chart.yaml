@@ -1,0 +1,7 @@
+apiVersion: v2
+name: onec-nest
+description: Кластер 1С, PostgreSQL для 1С, Apache, хранилище, рабочий стол и задания CI
+type: application
+version: 0.1.0
+appVersion: "8.3.27"
+kubeVersion: ">=1.25.0-0"

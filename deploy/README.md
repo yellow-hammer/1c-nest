@@ -11,7 +11,7 @@ docker compose --profile storage up -d --wait
 docker compose exec storage ss -ltn
 ```
 
-По умолчанию запускается агент кластера с RAS. Кластер доступен по имени `cluster` из сети проекта. В профиле `storage` сервер хранилища доступен по адресу `tcp://storage:1542`. У каждого сервиса свой том. Внешняя СУБД, лицензии и регистрация информационных баз настраиваются отдельно. Кластер сообщает клиентам своё имя. При подключении извне обеспечьте разрешение имени и доступ к портам агента, менеджера и рабочих процессов.
+По умолчанию запускается агент кластера с RAS. Кластер доступен по имени `cluster` из сети проекта. В профиле `storage` сервер хранилища доступен по адресу `tcp://storage:1542`. У каждого сервиса свой том. Для своего сервера СУБД и лицензий нужны отдельные настройки. Для пустого локального стенда есть профиль `stack`. Кластер сообщает клиентам своё имя. При подключении извне обеспечьте разрешение имени и доступ к портам агента, менеджера и рабочих процессов.
 
 | Служба | Настройки образа server |
 |---|---|
@@ -33,6 +33,60 @@ VNC_PASSWORD_FILE=/path/to/password docker compose --profile desktop up -d --wai
 ```
 
 Откройте [рабочий стол](http://127.0.0.1:6080/). В терминале можно запустить `1cv8 DESIGNER` или `1cv8c ENTERPRISE` с параметрами подключения. Закрытие терминала завершает работу контейнера. Другой локальный порт задаётся через `NOVNC_PORT`. Отдельный порт 5900 снаружи не требуется. Чтобы остановить все профили, сохранив данные, выполните `docker compose --profile '*' down`.
+
+### Стенд с PostgreSQL и Apache
+
+Нужны Compose 2.20.2 или новее и доступ к образам в GHCR. Для нового стенда создайте отдельный каталог секретов вне репозитория. В примере доступ к каталогу имеет только владелец, внутри контейнеров пароль читают процессы с UID 999.
+
+```bash
+install -d -m 0700 "$HOME/.config/onec-nest"
+export POSTGRES_PASSWORD_FILE="$HOME/.config/onec-nest/pg"
+if [ ! -e "$POSTGRES_PASSWORD_FILE" ]; then
+  (umask 077; openssl rand -hex 24 > "$POSTGRES_PASSWORD_FILE")
+  chmod 0444 "$POSTGRES_PASSWORD_FILE"
+fi
+docker compose --profile stack up -d --wait --wait-timeout 300
+docker compose --profile stack exec cluster rac cluster list localhost:1545
+docker compose --profile stack exec postgres psql -d demo -c '\dt'
+curl -fsS http://127.0.0.1:8080/health
+```
+
+Профиль `stack` запускает один кластер, PostgreSQL для 1С и задание `init`. Оно регистрирует базу `demo` через RAC и создаёт БД. Повторный запуск оставляет существующую ИБ без изменений. После успеха доступен [веб-клиент](http://127.0.0.1:8080/base/). Для работы с базой нужна лицензия. Проверка `/health` показывает доступность Apache. Имя ИБ меняет `ONEC_IB`, имя базы PostgreSQL задаёт `ONEC_DB`.
+
+Профиль предназначен для изолированного стенда с чистыми томами. Пароль администратора PostgreSQL используется при первичной инициализации и регистрации ИБ. Замена файла не меняет пароль в существующей БД. Для рабочего контура используйте отдельную учётную запись БД и настройте защищённый доступ к кластеру. Порт 5432 на хост не публикуется. Команда `docker compose --profile '*' down` сохраняет данные.
+
+| Профиль | Назначение |
+|---|---|
+| `db` | Запустить PostgreSQL без регистрации ИБ |
+| `web` | Подключить Apache к существующей ИБ по `ONEC_CLUSTER` и `ONEC_IB` |
+| `storage-web` | Открыть хранилище по адресу `http://127.0.0.1:8081/repo/repo.1ccr/<имя>` |
+| `admin` | Монитор RAC через noVNC на [6081](http://127.0.0.1:6081/). Нужен `VNC_PASSWORD_FILE`, как для `desktop` |
+
+Для HTTP-сервисов и OData подготовьте собственный `default.vrd` с базовым путём `/base`. Его можно подключить к `web` через дополнительный файл Compose. Укажите разрешённые сервисы в дескрипторе. Не включайте строку с учётными данными в Git.
+
+```yaml
+services:
+  web:
+    environment:
+      ONEC_VRD_FILE: /config/default.vrd
+    volumes:
+      - ./private/default.vrd:/config/default.vrd:ro
+```
+
+## Helm
+
+[Чарт](helm/1c-nest) по умолчанию ставит только сервер 1С и headless Service. Включайте [компоненты](helm/1c-nest/values.yaml) по необходимости. Подготовьте существующий Secret `ghcr` по инструкции ниже. Для PostgreSQL нужен Secret со значением `password`, для рабочего стола нужен другой Secret с таким же именем поля.
+
+```bash
+kubectl create secret generic onec-db --from-file=password="$POSTGRES_PASSWORD_FILE"
+helm upgrade --install demo deploy/helm/1c-nest --wait --timeout 12m \
+  --set postgres.enabled=true,postgres.existingSecret=onec-db \
+  --set bootstrap.enabled=true,web.enabled=true,storage.enabled=true
+helm test demo --logs
+kubectl port-forward svc/demo-onec-web 8080:8080
+```
+
+Для подстановки существующей базы отключите `bootstrap.enabled` и укажите `bootstrap.infobase`. Для внешнего сервера можно отключить `cluster.enabled` и указать `web.externalCluster`. Секрет `web.vrdSecret` принимает файл с ключом `default.vrd`. Для лицензий используйте `cluster.licenseSecret`. Для монитора укажите `desktop.enabled=true,desktop.admin=true,desktop.existingSecret=onec-vnc` и выполните `kubectl port-forward deploy/demo-onec-desktop 6080:6080`. Входящие соединения к рабочему столу запрещает NetworkPolicy, если её поддерживает сетевой плагин. Используйте выделенный namespace, ограничьте доступ к RAS и PostgreSQL. Удаление релиза сохраняет PVC StatefulSet. Чарт рассчитан на одну реплику каждой службы.
 
 ## Kubernetes
 

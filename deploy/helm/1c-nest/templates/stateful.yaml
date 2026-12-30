@@ -1,0 +1,101 @@
+{{- if gt (len .Release.Name) 44 }}{{ fail "Используйте имя релиза длиной до 44 символов" }}{{ end -}}
+{{- $name := include "nest.name" . -}}
+{{- $v := .Values -}}
+{{- range $role := list "cluster" "storage" "postgres" -}}
+{{- $settings := index $v $role -}}
+{{- if $settings.enabled -}}
+{{- $db := eq $role "postgres" -}}
+{{- $cluster := eq $role "cluster" -}}
+{{- $unit := printf "%s-%s" $name $role -}}
+{{- $port := ternary 5432 (ternary 1540 1542 $cluster) $db }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $unit }}-0
+spec:
+  clusterIP: None
+  selector: {app.kubernetes.io/name: {{ $unit }}}
+  ports:
+    - {name: main, port: {{ $port }}}
+    {{- if $cluster }}
+    - {name: manager, port: 1541}
+    - {name: ras, port: 1545}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $unit }}
+spec:
+  serviceName: {{ $unit }}-0
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ $unit }}}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/name: {{ $unit }}
+    spec:
+      {{- include "nest.pod" $ | nindent 6 }}
+      containers:
+        - name: {{ $role }}
+          {{- include "nest.container" $ | nindent 10 }}
+          {{- if $db }}
+          image: "{{ $v.registry }}/postgres:{{ $v.postgres.version }}"
+          {{- else }}
+          image: "{{ $v.registry }}/server:{{ $v.platform }}"
+          args: [{{ ternary "ragent" "crserver" $cluster }}]
+          env: [{name: HOME, value: /home/usr1cv8}]
+          {{- end }}
+          ports:
+            - {name: main, containerPort: {{ $port }}}
+          startupProbe:
+            tcpSocket: {port: main}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            timeoutSeconds: 8
+            {{- if $cluster }}
+            exec: {command: ["rac","cluster","list","localhost:1545"]}
+            {{- else if $db }}
+            exec: {command: ["pg_isready","-h","127.0.0.1","-U","postgres"]}
+            {{- else }}
+            tcpSocket: {port: main}
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: {{ ternary "/var/lib/pgpro" "/home/usr1cv8/.1cv8" $db }}
+            {{- if $db }}
+            - {name: password, mountPath: /run/secrets, readOnly: true}
+            - {name: shm, mountPath: /dev/shm}
+            {{- else if and $cluster $v.cluster.licenseSecret }}
+            - {name: licenses, mountPath: /var/1C/licenses, readOnly: true}
+            {{- end }}
+      {{- if $db }}
+      volumes:
+        - name: password
+          secret:
+            secretName: {{ required "Укажите postgres.existingSecret с ключом password" $v.postgres.existingSecret }}
+            items: [{key: password, path: postgres}]
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 256Mi}
+      {{- else if and $cluster $v.cluster.licenseSecret }}
+      volumes:
+        - name: licenses
+          secret:
+            secretName: {{ $v.cluster.licenseSecret }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $v.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ coalesce $settings.storage $settings.size | quote }}
+{{- end }}
+{{- end }}

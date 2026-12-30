@@ -109,6 +109,17 @@ version=$(docker run --rm -e ONEC_LOGIN -e ONEC_PASSWORD -e ONEC_PREVIEW=true \
 ONEC_PREVIEW=true bash scripts/build.sh platform "$version"
 ```
 
+### Передача загрузчика между заданиями
+
+План собирает `downloader` один раз, до обращения к дистрибутивам 1С. Временный артефакт этого запуска содержит только образ на базе OneScript с yard и контрольную сумму. Его можно скачать в течение суток. Архивов платформы, EDT и ключей там нет. При перезапуске спустя сутки выберите полный повторный запуск, чтобы получить свежий артефакт.
+
+### Какие образы пересобираются
+
+- Группа `tools` собирает OneScript, загрузчик, CI, Jenkins для OneScript и PostgreSQL. Если доступен секрет Actions `DEV1C_EXECUTOR_API_KEY`, добавляется 1С:Исполнитель. Неверный ключ завершает задание с ошибкой. Для сборки локально без ключа см. [TOOLS.md](TOOLS.md).
+- С версией платформы связаны сервер, Apache, оба клиента, noVNC, RAC GUI, справка BSL для Sonar, все варианты vanessa-runner, test-utils и Jenkins с клиентом. В полной сборке линейки 8.3.27 [тест стенда](tests/stack.sh) создаёт ИБ, проверяет повторную регистрацию, таблицы PostgreSQL и ответ Apache.
+- С версией EDT связаны edt-vrunner, Coverage41C и Jenkins с EDT и покрытием. Для 2026.1 добавляются оба MCP. Условия выпуска тегов проверяет [tests/plan.sh](tests/plan.sh).
+- Слои Jenkins во всех вариантах публикуются в одном пакете. Доступ Read к этому пакету включает теги с платформой и EDT.
+
 Проверки выполняются отдельно в каждом задании перед отправкой его образов. [Скрипт публикации](scripts/publish.sh) сначала отправляет в пакет с ПО 1С пустой образ `visibility-check` и проверяет анонимный доступ. Только ответы 401 и 403 разрешают отправку образов с 1С. В `onescript`, `downloader` и `ci` скрипт проверяет отсутствие каталогов дистрибутива и установленной 1С. Видимость пакетов скрипт не меняет.
 
 ## Проверить локально
@@ -118,6 +129,7 @@ ONEC_PREVIEW=true bash scripts/build.sh platform "$version"
 ```bash
 bash tests/plan.sh
 bash tests/display/run.sh
+bash tests/helm.sh
 bash scripts/build.sh tools > /tmp/onec-tools.txt
 bash tests/smoke.sh /tmp/onec-tools.txt
 docker compose --profile '*' config --quiet

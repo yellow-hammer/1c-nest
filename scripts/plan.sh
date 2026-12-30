@@ -47,7 +47,7 @@ affected() {
 		jenkins/*) echo all; return ;;
 		server/* | client/* | vnc/* | ci/* | onescript/* | downloader/* | vrunner/* | edt/*) cubes+=("${file%%/*}") ;;
 		tests/fixtures/*) cubes+=(edt) ;;
-		scripts/* | tests/smoke.sh | versions.json | .github/workflows/images.yml | .github/actions/cache-onescript/*)
+		scripts/* | tests/smoke.sh | tests/stack.sh | compose.yaml | versions.json | .github/workflows/images.yml | .github/actions/cache-onescript/* | .github/actions/load-downloader/*)
 			echo all
 			return
 			;;
