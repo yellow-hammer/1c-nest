@@ -50,6 +50,16 @@ EVENT=pull_request BASE=HEAD HEAD=HEAD plan
 grep -Fx 'platform=[]' "$GITHUB_OUTPUT"
 grep -Fx 'publish=false' "$GITHUB_OUTPUT"
 
+printf '#!/bin/sh\necho deploy/helm/1c-nest/templates/jobs.yaml\n' >"$temp/git"
+chmod +x "$temp/git"
+EVENT=pull_request BASE=HEAD HEAD=HEAD PLATFORM='' EDT='' plan
+grep -Fx 'changed=all' "$GITHUB_OUTPUT"
+grep -Fx 'tools=false' "$GITHUB_OUTPUT"
+grep -Fx 'edt=[]' "$GITHUB_OUTPUT"
+grep -Fx 'platform=[{"version":"8.3.27.15","line":"8.3.27"}]' "$GITHUB_OUTPUT"
+grep -Fx 'publish=false' "$GITHUB_OUTPUT"
+rm "$temp/git"
+
 export IMAGE_PREFIX=local DISTR="$temp"
 CHANGED=vnc bash scripts/build.sh platform 8.3.27.15 >"$temp/tags"
 diff -u - "$temp/tags" <<'TAGS'

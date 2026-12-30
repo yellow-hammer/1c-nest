@@ -46,8 +46,10 @@ metadata:
   name: {{ $name }}-test
   annotations:
     helm.sh/hook: test
-    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    helm.sh/hook-delete-policy: before-hook-creation
 spec:
+  # helm test --logs читает журнал Pod после успешного завершения Job.
+  ttlSecondsAfterFinished: 600
   backoffLimit: 0
   activeDeadlineSeconds: 300
   template:

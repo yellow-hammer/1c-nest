@@ -61,6 +61,8 @@ on:
       - '.github/workflows/images.yml'
   pull_request:
     paths:
+      - 'deploy/helm/**'
+      - 'tests/kind.sh'
       - '.github/actions/load-downloader/**'
       - 'tests/stack.sh'
       - 'compose.yaml'
@@ -283,11 +285,15 @@ jobs:
       - name: Проверить образы
         run: bash tests/smoke.sh "$RUNNER_TEMP/images"
 
-      - name: Создать базу 1С в PostgreSQL и проверить публикацию Apache
+      - name: Проверить стенд 1С, PostgreSQL и Apache в Compose
         if: startsWith(matrix.version, '8.3.27.') && contains(needs.plan.outputs.changed, 'all')
         run: |
           docker build -q -t "$IMAGE_PREFIX/postgres:17.11" postgres
           ONEC_VERSION="$VERSION" bash tests/stack.sh
+
+      - name: Установить и обновить стенд в Kubernetes
+        if: startsWith(matrix.version, '8.3.27.') && contains(needs.plan.outputs.changed, 'all')
+        run: ONEC_VERSION="$VERSION" bash tests/kind.sh
 
       - name: Опубликовать
         if: env.PUBLISH == 'true'
@@ -304,7 +310,7 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.edt) }}
     env:
@@ -316,8 +322,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - uses: ./.github/actions/cache-onescript
 
       - name: Параметры образов
         run: |

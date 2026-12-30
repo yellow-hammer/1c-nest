@@ -38,6 +38,9 @@ affected() {
 	fi
 	while IFS= read -r file; do
 		case $file in
+		deploy/helm/* | tests/kind.sh)
+			if [[ $EVENT == pull_request ]]; then cubes+=(helm); fi
+			;;
 		rac-gui/*) cubes+=(vnc) ;;
 		test-utils/*) cubes+=(vrunner) ;;
 		web/*) cubes+=(server) ;;
@@ -164,9 +167,17 @@ workflow_dispatch)
 		BASE=$(last_published)
 	fi
 	changed=$(affected)
-	has ci onescript downloader && tools=true
-	has server client vnc onescript vrunner || platform=-
-	has edt onescript || edt=-
+	if [[ $changed == helm ]]; then
+		# Для проверки одного чарта достаточно стенда на 8.3.27.
+		changed=all
+		platform=8.3.27
+		edt=-
+	else
+		if has helm; then changed=all; fi
+		has ci onescript downloader && tools=true
+		has server client vnc onescript vrunner || platform=-
+		has edt onescript || edt=-
+	fi
 	;;
 esac
 echo "Кубики: ${changed:-нет}" >&2

@@ -86,6 +86,10 @@ helm test demo --logs
 kubectl port-forward svc/demo-onec-web 8080:8080
 ```
 
+Команда `helm test demo --logs` проверяет RAC, доступность веб-сервера (если включён) и создание файловой базы. Kubernetes удаляет тестовое задание через 10 минут. При повторном тесте Helm заменяет предыдущее задание.
+
+В CI [интеграционный тест](../tests/kind.sh) устанавливает и обновляет чарт в одноразовом кластере kind. Он проверяет сохранность данных в PostgreSQL, веб-публикацию 1С и noVNC. Чтобы повторить на Linux с Docker, kind, kubectl и Helm, соберите локальные образы `tools` и `platform` и выполните `IMAGE_PREFIX=1c-nest ONEC_VERSION=8.3.27.2490 bash tests/kind.sh`. Укажите точную версию своей сборки. Тест использует отдельный kubeconfig и удаляет свой кластер при выходе.
+
 Для подстановки существующей базы отключите `bootstrap.enabled` и укажите `bootstrap.infobase`. Для внешнего сервера можно отключить `cluster.enabled` и указать `web.externalCluster`. Секрет `web.vrdSecret` принимает файл с ключом `default.vrd`. Для лицензий используйте `cluster.licenseSecret`. Для монитора укажите `desktop.enabled=true,desktop.admin=true,desktop.existingSecret=onec-vnc` и выполните `kubectl port-forward deploy/demo-onec-desktop 6080:6080`. Входящие соединения к рабочему столу запрещает NetworkPolicy, если её поддерживает сетевой плагин. Используйте выделенный namespace, ограничьте доступ к RAS и PostgreSQL. Удаление релиза сохраняет PVC StatefulSet. Чарт рассчитан на одну реплику каждой службы.
 
 ## Kubernetes
