@@ -13,6 +13,7 @@ ARG BASE_IMAGE=ubuntu:22.04
 
 FROM ${DOWNLOADER_IMAGE} AS distr
 ARG ONEC_VERSION
+ARG ONEC_PREVIEW=false
 RUN --mount=type=secret,id=ONEC_LOGIN,env=ONEC_LOGIN,required=true \
     --mount=type=secret,id=ONEC_PASSWORD,env=ONEC_PASSWORD,required=true \
     onec-download platform "${ONEC_VERSION:?}" /distr
@@ -57,8 +58,17 @@ packages=(ca-certificates curl locales tzdata procps iproute2 tini
 if dpkg --compare-versions "$ONEC_VERSION" ge 8.5; then
 	packages+=(openjdk-17-jre-headless)
 fi
+# С 8.5.4 audio.so и lobridge64.so загружают системные OpenAL и UNO.
+if dpkg --compare-versions "$ONEC_VERSION" ge 8.5.4; then
+	packages+=(libopenal1 libuno-cppuhelpergcc3-3 libuno-purpenvhelpergcc3-3)
+fi
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
+if dpkg --compare-versions "$ONEC_VERSION" ge 8.5.4; then
+	# Зависимости libuno_cppuhelpergcc3 лежат вне стандартных путей загрузчика.
+	echo /usr/lib/libreoffice/program > /etc/ld.so.conf.d/1c-uno.conf
+	ldconfig
+fi
 rm -rf /var/lib/apt/lists/*
 localedef -i ru_RU -c -f UTF-8 -A /usr/share/locale/locale.alias ru_RU.UTF-8
 EOF

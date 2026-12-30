@@ -30,6 +30,13 @@ grep -Fx 'publish=true' "$GITHUB_OUTPUT"
 grep -Fx 'platform=[{"version":"8.3.27.15","line":"8.3.27"}]' "$GITHUB_OUTPUT"
 REF=refs/heads/feature/images plan
 grep -Fx 'publish=false' "$GITHUB_OUTPUT"
+# Ознакомительные сборки не должны попадать в публикацию или план по расписанию.
+if ONEC_PREVIEW=true plan || ONEC_PREVIEW=true PUBLISH=false EVENT=schedule plan ||
+	ONEC_PREVIEW=true PUBLISH=false NEW_ONLY=true plan; then exit 1; fi
+ONEC_PREVIEW=true PUBLISH=false EDT='' PLATFORM=8.5.4 RELEASE=8.5.4.2145 plan
+grep -Fx 'publish=false' "$GITHUB_OUTPUT"
+grep -Fx 'edt=[]' "$GITHUB_OUTPUT"
+grep -Fx 'platform=[{"version":"8.5.4.2145","line":"8.5.4"}]' "$GITHUB_OUTPUT"
 NEW_ONLY=true plan
 grep -Fx 'platform=[]' "$GITHUB_OUTPUT"
 for problem in MISSING OLD; do
@@ -69,6 +76,8 @@ if bash scripts/publish.sh "$temp/tags"; then exit 1; fi
 [ ! -e "$PUSH_LOG" ]
 repo=ghcr.io/org/1c-nest/vrunner
 echo "$repo:8.3.27.15-vrunner2-vnc" >"$temp/tags"
+if ONEC_PREVIEW=true bash scripts/publish.sh "$temp/tags"; then exit 1; fi
+[ ! -e "$PUSH_LOG" ]
 for status in 200 503; do
 	: >"$PUSH_LOG"
 	if STATUS=$status bash scripts/publish.sh "$temp/tags" 8.3.27.15 8.3.27 >"$temp/denied" 2>&1; then exit 1; fi
@@ -88,3 +97,22 @@ TAGS
 echo incorrect >"$temp/cache.zip"
 if LC_ALL=C bash onescript/download.sh 2.2.1 "$temp/cache.zip" >"$temp/sha" 2>&1; then exit 1; fi
 grep -q "cache.zip: FAILED" "$temp/sha"
+
+# Каталог может содержать только ознакомительную версию запрошенной линейки.
+cat >"$temp/yard" <<'STUB'
+#!/bin/bash
+echo "$*" > "$YARD_LOG"
+cat >"${!#}" <<'LIST'
+[{"Версии":[{"Версия":"8.5.1.10","Бета":false},{"Версия":"8.5.1.9","Бета":false},
+{"Версия":"8.5.1.11","Бета":true},{"Версия":"8.5.4.2145","Бета":true}]}]
+LIST
+STUB
+chmod +x "$temp/yard"
+export ONEC_LOGIN=test ONEC_PASSWORD=test YARD_LOG="$temp/yard.log"
+latest() {
+	bash downloader/onec-download latest platform "$1"
+}
+[ "$(latest 8.5.1)" = 8.5.1.10 ]
+if latest 8.5.4 || grep -q -- --get-beta-versions "$YARD_LOG"; then exit 1; fi
+[ "$(ONEC_PREVIEW=true latest 8.5.4)" = 8.5.4.2145 ]
+grep -q -- --get-beta-versions "$YARD_LOG"

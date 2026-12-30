@@ -4,6 +4,7 @@
 #   EVENT             событие: workflow_dispatch, schedule, push, pull_request
 #   REF               ветка запуска
 #   PLATFORM, EDT     линейки или точные версии через пробел; пусто - из versions.json, "-" - не собирать
+#   ONEC_PREVIEW      включить ознакомительные версии платформы в ручную проверку без публикации
 #   TOOLS             собирать ли onescript и downloader при workflow_dispatch
 #   PUBLISH           публиковать ли при workflow_dispatch; публикуются только образы из main
 #   NEW_ONLY          true - пропустить версии, которые уже опубликованы (по расписанию всегда);
@@ -98,7 +99,7 @@ resolve() {
 			version=$item
 			line=
 		elif [[ $item =~ $series ]]; then
-			version=$(docker run --rm -e ONEC_LOGIN -e ONEC_PASSWORD "${DOWNLOADER_IMAGE:?}" latest "$kind" "$item")
+			version=$(docker run --rm -e ONEC_PREVIEW -e ONEC_LOGIN -e ONEC_PASSWORD "${DOWNLOADER_IMAGE:?}" latest "$kind" "$item")
 			line=$item
 			if ! [[ $version =~ $exact && ${version%.*} == "$line" ]]; then
 				echo "Ошибка определения сборки $kind $line" >&2
@@ -124,6 +125,14 @@ changed=all
 tools=false
 publish=false
 new_only=${NEW_ONLY:-false}
+if [ "${ONEC_PREVIEW:-}" = true ]; then
+	if [[ $EVENT != workflow_dispatch || ${PUBLISH:-} == true || $new_only == true || -z $platform || $platform == - ]]; then
+		echo 'Для проверки ознакомительных версий укажите платформу и отключите publish и new_only' >&2
+		exit 1
+	fi
+	edt=${edt:--}
+	echo '::notice::Проверяем платформу с учётом ознакомительных версий без публикации'
+fi
 case $EVENT in
 schedule)
 	[ "${REF:-}" != refs/heads/main ] || publish=true

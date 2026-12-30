@@ -83,6 +83,9 @@ distr_args() {
 		DOWNLOADER_IMAGE=1c-nest-build/downloader
 	fi
 	distr=(--build-arg "DOWNLOADER_IMAGE=$DOWNLOADER_IMAGE" --secret id=ONEC_LOGIN --secret id=ONEC_PASSWORD)
+	if [ "${ONEC_PREVIEW:-}" = true ]; then
+		distr+=(--build-arg ONEC_PREVIEW=true)
+	fi
 }
 
 tools() {

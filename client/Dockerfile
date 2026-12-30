@@ -13,6 +13,7 @@ ARG BASE_IMAGE=ubuntu:22.04
 
 FROM ${DOWNLOADER_IMAGE} AS distr
 ARG ONEC_VERSION
+ARG ONEC_PREVIEW=false
 RUN --mount=type=secret,id=ONEC_LOGIN,env=ONEC_LOGIN,required=true \
     --mount=type=secret,id=ONEC_PASSWORD,env=ONEC_PASSWORD,required=true \
     onec-download platform "${ONEC_VERSION:?}" /distr

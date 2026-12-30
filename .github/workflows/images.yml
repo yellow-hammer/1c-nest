@@ -11,6 +11,10 @@ on:
         description: '1C:EDT: линейки или версии через пробел ("2026.1"); пусто - из versions.json; "-" - не собирать'
         required: false
         default: ''
+      preview:
+        description: 'Включить ознакомительные версии платформы в ручную проверку без публикации'
+        type: boolean
+        default: false
       tools:
         description: 'Собрать OneScript, загрузчик и инструменты CI'
         type: boolean
@@ -110,6 +114,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           PLATFORM: ${{ inputs.platform }}
+          ONEC_PREVIEW: ${{ inputs.preview }}
           EDT: ${{ inputs.edt }}
           TOOLS: ${{ inputs.tools }}
           PUBLISH: ${{ inputs.publish }}
@@ -190,6 +195,7 @@ jobs:
       VERSION: ${{ matrix.version }}
       LINE: ${{ matrix.line }}
       PUBLISH: ${{ needs.plan.outputs.publish }}
+      ONEC_PREVIEW: ${{ inputs.preview }}
     steps:
       - name: Получить код
         uses: actions/checkout@v7

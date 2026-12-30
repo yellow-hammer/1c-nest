@@ -5,6 +5,7 @@
 #   onec-download platform <версия> <каталог>  установщик setup-full-<версия>-x86_64.run
 #   onec-download edt <версия> <каталог>       распакованный офлайн-дистрибутив 1C:EDT для Linux
 # Учётная запись: ONEC_LOGIN и ONEC_PASSWORD или YARD_RELEASES_USER и YARD_RELEASES_PWD.
+# ONEC_PREVIEW=true разрешает скачивание ознакомительных версий платформы.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -65,32 +66,45 @@ attempt() {
 }
 
 latest() {
-	local kind=$1 line=$2 app work list
+	local kind=$1 line=$2 app work list version preview=false extra=()
 	case $kind in
-	platform) app=$(platform_app "$line") ;;
+	platform)
+		app=$(platform_app "$line")
+		if [ "${ONEC_PREVIEW:-}" = true ]; then
+			preview=true
+			extra+=(--get-beta-versions)
+		fi
+		;;
 	edt) app=$(edt_app) ;;
 	*) die "Неизвестный вид: $kind" ;;
 	esac
 	work=$(mktemp -d)
 	list="$work/list.json"
-	attempt "[ -s '$list' ]" releases list \
+	attempt "[ -s '$list' ]" releases list "${extra[@]}" \
 		--app-filter "$app" \
 		--version-filter "^$(escape "$line")\\.[0-9]+\$" \
 		--output-file "$list" ||
 		die "Список версий $line не получен"
-	jq -r '.[] | .["Версии"][] | select(.["Бета"] != true) | .["Версия"]' "$list" |
-		grep -E "^$(escape "$line")\\.[0-9]+\$" | sort -V | tail -1 | grep . ||
-		die "В линейке $line нет версий"
+	version=$(jq -r --argjson preview "$preview" '.[] | .["Версии"][] | select($preview or .["Бета"] != true) | .["Версия"]' "$list" |
+		grep -E "^$(escape "$line")\\.[0-9]+\$" | sort -V | tail -1) || version=
 	rm -rf "$work"
+	if [ -z "$version" ]; then
+		if [ "$kind" = platform ] && [ "$preview" = false ]; then
+			die "Для $line нет доступных стабильных сборок. Для проверки ознакомительных версий задайте ONEC_PREVIEW=true"
+		fi
+		die "В линейке $line нет доступных версий"
+	fi
+	echo "$version"
 }
 
 # $1 - версия, $2 - фильтр приложения, $3 - фильтр дистрибутива, $4 - маска архива
 download() {
 	local version=$1 app=$2 distr=$3 mask=$4 work check
+	shift 4
 	work=$(mktemp -d)
 	check="archive=\$(find '$work' -type f -name '$mask' | head -1); [ -n \"\$archive\" ] && \
 { unzip -tq \"\$archive\" >/dev/null 2>&1 || gzip -t \"\$archive\" 2>/dev/null; } || { rm -rf '$work'/*; false; }"
-	attempt "$check" releases get \
+	attempt "$check" releases get "$@" \
 		--app-filter "$app" \
 		--version-filter "^$(escape "$version")\$" \
 		--distr-filter "$distr" \
@@ -112,9 +126,10 @@ unpack() {
 }
 
 platform() {
-	local version=$1 dest=$2 archive
+	local version=$1 dest=$2 archive extra=()
+	if [ "${ONEC_PREVIEW:-}" = true ]; then extra+=(--get-beta-versions); fi
 	archive=$(download "$version" "$(platform_app "$version")" \
-		'Технологическая платформа.+\(64-bit\) для Linux$' 'server64_*')
+		'Технологическая платформа.+\(64-bit\) для Linux$' 'server64_*' "${extra[@]}")
 	unpack "$archive" "$dest"
 	find "$dest" -type f -name "setup-full-$version-x86_64.run" | grep . ||
 		die "В дистрибутиве $version нет setup-full-$version-x86_64.run"

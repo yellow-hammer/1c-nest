@@ -8,6 +8,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+if [ "${ONEC_PREVIEW:-}" = true ]; then
+	echo 'Проверочные сборки с ONEC_PREVIEW=true не публикуются' >&2
+	exit 1
+fi
 if [ "${GITHUB_REF:-}" != refs/heads/main ] || [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
 	echo 'Публикация разрешена только из main' >&2
 	exit 1

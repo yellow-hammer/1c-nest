@@ -26,6 +26,9 @@ if [ "$stage" = runtime ]; then
 	if dpkg --compare-versions "$version" ge 8.5; then
 		packages+=(openjdk-17-jre-headless)
 	fi
+	if dpkg --compare-versions "$version" ge 8.5.4; then
+		packages+=(libopenal1 libuno-cppuhelpergcc3-3 libuno-purpenvhelpergcc3-3)
+	fi
 fi
 if [ "$webkit1" = 1 ]; then
 	packages+=(
@@ -48,6 +51,11 @@ if [ "$webkit1" = 1 ]; then
 fi
 
 if [ "$stage" = runtime ]; then
+	if dpkg --compare-versions "$version" ge 8.5.4; then
+		# Зависимости libuno_cppuhelpergcc3 лежат вне стандартных путей загрузчика.
+		echo /usr/lib/libreoffice/program > /etc/ld.so.conf.d/1c-uno.conf
+		ldconfig
+	fi
 	localedef -i ru_RU -c -f UTF-8 -A /usr/share/locale/locale.alias ru_RU.UTF-8
 	install -d -m 1777 /tmp/.X11-unix
 fi
