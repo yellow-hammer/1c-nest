@@ -54,14 +54,36 @@ export IMAGE_PREFIX=local DISTR="$temp"
 CHANGED=vnc bash scripts/build.sh platform 8.3.27.15 >"$temp/tags"
 diff -u - "$temp/tags" <<'TAGS'
 local/client-vnc:8.3.27.15
+local/rac-gui:8.3.27.15
 local/vrunner:8.3.27.15-vnc
 local/vrunner:8.3.27.15-vrunner2-vnc
+local/test-utils:8.3.27.15
 TAGS
 CHANGED=client bash scripts/build.sh platform 8.3.27.15 >"$temp/tags"
-[ "$(wc -l <"$temp/tags")" -eq 6 ]
+[ "$(wc -l <"$temp/tags")" -eq 11 ]
 grep -Fx local/platform:8.3.27.15 "$temp/tags"
 if GITHUB_REF=refs/pull/42/merge bash scripts/publish.sh "$temp/tags"; then exit 1; fi
 
+CHANGED=all bash scripts/build.sh platform 8.3.27.15 >"$temp/all"
+[ "$(wc -l <"$temp/all")" -eq 13 ]
+grep -Fx local/jenkins:8.3.27.15-vrunner "$temp/all"
+grep -Fx local/web:8.3.27.15 "$temp/all"
+for release in 2024.2.6 2025.2.6 2026.1.3; do
+	bash scripts/build.sh edt "$release" >"$temp/edt"
+	grep -Fx "local/jenkins:$release-edt" "$temp/edt"
+	grep -Fx "local/coverage:$release" "$temp/edt"
+	if [[ $release == 2026.1.* ]]; then
+		grep -Fx "local/edt-codepilot:$release" "$temp/edt"
+		grep -Fx "local/edt-mcp:$release" "$temp/edt"
+	else
+		[ "$(wc -l <"$temp/edt")" -eq 4 ]
+	fi
+done
+EXECUTOR_DISTR="$temp" bash scripts/build.sh tools >"$temp/tools"
+grep -Fx local/executor:3.0.2.2 "$temp/tools"
+grep -Fx local/postgres:17.11 "$temp/tools"
+MISSING=ghcr.io/org/1c-nest/web:8.3.27 NEW_ONLY=true plan
+grep -F '"line":"8.3.27"' "$GITHUB_OUTPUT"
 # Разрешён только свой реестр. До проверки приватности можно отправить
 # только пустой проверочный образ. При сбое GHCR публикация закрыта.
 export GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=push IMAGE_SOURCE=https://github.com/org/1c-nest

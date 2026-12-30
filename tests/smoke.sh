@@ -196,6 +196,61 @@ for image in "${images[@]}"; do
 		expect "$image: инструменты" 'ok$' "$image" bash -c \
 			'git --version && gitsync --version && yard --version && jq --version && python3 --version && echo ok'
 		;;
+	postgres)
+		expect "$image: без пароля инициализация запрещена" 'нужен непустой' --entrypoint bash "$image" -ec \
+			'if onec-postgres postgres; then exit 1; fi; test ! -f "$PGDATA/PG_VERSION"'
+		expect "$image: инициализация, TCP и повторное открытие данных" '^42$' --entrypoint bash "$image" -ec '
+			head -c 26 /proc/sys/kernel/random/uuid >/tmp/key
+			export POSTGRES_PASSWORD_FILE=/tmp/key
+			export PGPASSWORD=$(cat /tmp/key)
+			start() {
+				onec-postgres postgres > /tmp/server.log 2>&1 & pid=$!
+				for i in {1..60}; do pg_isready -q -h 127.0.0.1 && return 0; sleep 1; done
+				cat /tmp/server.log; exit 1
+			}
+			start
+			sql=(psql -h 127.0.0.1 -v ON_ERROR_STOP=1 -At)
+			"${sql[@]}" -c "create table verify as select 42 as value"
+			kill -INT "$pid"; wait "$pid"
+			start
+			"${sql[@]}" -c "select value from verify"
+			kill -INT "$pid"; wait "$pid"'
+		;;
+	executor | elementscript)
+		expect "$image: запуск" 'исполнител|скрипт|executor|usage|help|помощь|использован' "$image" --help ;;
+	jenkins)
+		expect "$image: inbound" '^[0-9]+\.' "$image" inbound -version
+		expect "$image: swarm" 'passwordFile' "$image" swarm -help
+		if [[ $tag == *-edt ]]; then
+			expect "$image: EDT и покрытие" 'Usage: Coverage41C' --entrypoint bash "$image" -ec \
+				'1cedtcli -version && vrunner --version && Coverage41C --help'
+		fi
+		;;
+	web)
+		for mode in base storage; do
+			serves "$image: Apache, $mode" '^ready$' 'curl -fsS http://127.0.0.1:8080/health' \
+				-e ONEC_WEB_MODE="$mode" "$image"
+		done ;;
+	thin-client)
+		expect "$image: только тонкий клиент, без сервера и Конфигуратора" 'thin ok' --entrypoint bash "$image" -ec '
+			cd /opt/1cv8/current; test -x 1cv8c; test ! -e 1cv8; test ! -e ragent
+			LD_LIBRARY_PATH=$PWD ldd 1cv8c > /tmp/linked
+			if grep "not found" /tmp/linked; then exit 1; fi
+			echo "thin ok"' ;;
+	rac-gui)
+		expect "$image: окно монитора RAC" 'RAC GUI OK' --network none -e ONEC_NEST_VNC=0 "$image" --check ;;
+	test-utils)
+		expect "$image: снимок экрана" 'screen ok' -e ONEC_NEST_VNC=0 "$image" bash -ec \
+			'nircmd savescreenshot /tmp/test.png && test -s /tmp/test.png && echo "screen ok"' ;;
+	sonar-scanner)
+		expect "$image: сканер и справка BSL" 'SonarScanner CLI' --entrypoint sh "$image" -ec \
+			'test -s "$ONEC_HELP/shcntx_ru.hbk"; sonar-scanner --version' ;;
+	coverage)
+		expect "$image: Coverage41C" 'Usage: Coverage41C' "$image" --help ;;
+	edt-vrunner)
+		expect "$image: EDT и vanessa-runner" '^3\.' --entrypoint sh "$image" -ec '1cedtcli -version && vrunner --version' ;;
+	edt-mcp | edt-codepilot)
+		expect "$image: MCP initialize и tools/list" 'MCP tools: [1-9]' --network none "$image" --check ;;
 	server) server "$image" "${tag%%-*}" ;;
 	platform) client "$image" "${tag%%-*}" ;;
 	client-vnc) client_vnc "$image" ;;

@@ -38,6 +38,13 @@ affected() {
 	fi
 	while IFS= read -r file; do
 		case $file in
+		rac-gui/*) cubes+=(vnc) ;;
+		test-utils/*) cubes+=(vrunner) ;;
+		web/*) cubes+=(server) ;;
+		sonar-scanner/*) cubes+=(client) ;;
+		coverage/* | edt-vrunner/* | edt-mcp/*) cubes+=(edt) ;;
+		postgres/* | executor/*) cubes+=(ci) ;;
+		jenkins/*) echo all; return ;;
 		server/* | client/* | vnc/* | ci/* | onescript/* | downloader/* | vrunner/* | edt/*) cubes+=("${file%%/*}") ;;
 		tests/fixtures/*) cubes+=(edt) ;;
 		scripts/* | tests/smoke.sh | versions.json | .github/workflows/images.yml | .github/actions/cache-onescript/*)
@@ -64,8 +71,11 @@ published() {
 	local -a names
 	prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
 	case $kind in
-	platform) names=(server platform client-vnc vrunner vrunner:-vnc vrunner:-vrunner2 vrunner:-vrunner2-vnc) ;;
-	edt) names=(edt) ;;
+	platform) names=(server web platform client-vnc thin-client rac-gui test-utils sonar-scanner jenkins:-vrunner vrunner vrunner:-vnc vrunner:-vrunner2 vrunner:-vrunner2-vnc) ;;
+	edt)
+		names=(edt edt-vrunner coverage jenkins:-edt)
+		if [[ $version == 2026.1.* ]]; then names+=(edt-mcp edt-codepilot); fi
+		;;
 	esac
 	for name in "${names[@]}"; do
 		for tag in "$version" "$line"; do
@@ -156,7 +166,7 @@ workflow_dispatch)
 	changed=$(affected)
 	has ci onescript downloader && tools=true
 	has server client vnc onescript vrunner || platform=-
-	has edt || edt=-
+	has edt onescript || edt=-
 	;;
 esac
 echo "Кубики: ${changed:-нет}" >&2

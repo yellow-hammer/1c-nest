@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       tools:
-        description: 'Собрать OneScript, загрузчик и инструменты CI'
+        description: 'Собрать OneScript, CI, PostgreSQL, Исполнитель и агент Jenkins'
         type: boolean
         default: false
       publish:
@@ -32,6 +32,16 @@ on:
   push:
     branches: [main]
     paths:
+      - 'web/**'
+      - 'rac-gui/**'
+      - 'test-utils/**'
+      - 'sonar-scanner/**'
+      - 'executor/**'
+      - 'postgres/**'
+      - 'jenkins/**'
+      - 'edt-vrunner/**'
+      - 'edt-mcp/**'
+      - 'coverage/**'
       - 'server/**'
       - 'client/**'
       - 'vnc/**'
@@ -48,6 +58,16 @@ on:
       - '.github/workflows/images.yml'
   pull_request:
     paths:
+      - 'web/**'
+      - 'rac-gui/**'
+      - 'test-utils/**'
+      - 'sonar-scanner/**'
+      - 'executor/**'
+      - 'postgres/**'
+      - 'jenkins/**'
+      - 'edt-vrunner/**'
+      - 'edt-mcp/**'
+      - 'coverage/**'
       - 'server/**'
       - 'client/**'
       - 'vnc/**'
@@ -128,11 +148,11 @@ jobs:
         run: bash scripts/plan.sh
 
   tools:
-    name: OneScript и загрузчик
+    name: Инструменты, PostgreSQL, Исполнитель и Jenkins
     needs: plan
     if: needs.plan.outputs.tools == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -155,6 +175,8 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Собрать образы
+        env:
+          DEV1C_EXECUTOR_API_KEY: ${{ secrets.DEV1C_EXECUTOR_API_KEY }}
         run: |
           bash scripts/build.sh tools > "$RUNNER_TEMP/images"
           docker image ls "$IMAGE_PREFIX/*"
@@ -276,6 +298,8 @@ jobs:
             echo "IMAGE_REVISION=$GITHUB_SHA"
           } >> "$GITHUB_ENV"
           df -h /
+
+      - uses: ./.github/actions/cache-onescript
 
       - name: Собрать образ
         env:

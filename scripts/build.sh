@@ -88,11 +88,30 @@ distr_args() {
 	fi
 }
 
+executor() {
+	local product=$1 version=$2 args=()
+	if [[ -n ${EXECUTOR_DISTR:-} ]]; then
+		args+=(--build-context "archive=$EXECUTOR_DISTR")
+	else
+		: "${DEV1C_EXECUTOR_API_KEY:?Нужен секрет developer.1c.ru или EXECUTOR_DISTR}"
+		args+=(--secret id=DEV1C_EXECUTOR_API_KEY)
+	fi
+	build "$prefix/$product:$version" --build-arg PRODUCT="$product" --build-arg VERSION="$version" \
+		"${args[@]}" "$root/executor"
+}
+
 tools() {
 	build "$prefix/onescript:$onescript" "$root/onescript"
 	build "$prefix/onescript:$onescript_legacy" --build-arg ONESCRIPT_VERSION="$onescript_legacy" "$root/onescript"
 	build "$prefix/downloader:latest" --build-arg BASE_IMAGE="$prefix/onescript:$onescript" "$root/downloader"
 	build "$prefix/ci:$onescript" --build-arg BASE_IMAGE="$prefix/downloader:latest" "$root/ci"
+	build "$prefix/jenkins:$onescript" --build-arg BASE_IMAGE="$prefix/ci:$onescript" "$root/jenkins"
+	build "$prefix/postgres:17.11" "$root/postgres"
+	if [[ -n ${DEV1C_EXECUTOR_API_KEY:-} || -n ${EXECUTOR_DISTR:-} ]]; then
+		executor executor "${EXECUTOR_VERSION:-3.0.2.2}"
+	else
+		echo "Для сборки Исполнителя задайте DEV1C_EXECUTOR_API_KEY или EXECUTOR_DISTR" >&2
+	fi
 }
 
 # vanessa-runner 3 и 2 поверх образа $2; $3 дописывается к тегам
@@ -119,21 +138,28 @@ platform() {
 	if changed server; then
 		distr_args
 		build "$server" "${distr[@]}" --build-arg ONEC_VERSION="$version" "$root/server"
+		build "$prefix/web:$version" --build-arg BASE_IMAGE="$server" "$root/web"
 	fi
 	if changed client || { { changed vnc || [ $runner = 1 ]; } && ! available "$client"; }; then
 		distr_args
 		build "$client" "${distr[@]}" --build-arg ONEC_VERSION="$version" "$root/client"
+		build "$prefix/sonar-scanner:$version" --build-arg BASE_IMAGE="$client" --build-arg ONEC_VERSION="$version" "$root/sonar-scanner"
+		build "$prefix/thin-client:$version" "${distr[@]}" --build-arg ONEC_VERSION="$version" \
+			--target thin-client --build-arg CLIENT=thin "$root/client"
 		new_client=1
 	fi
 	if [ $new_client = 1 ] || changed vnc || { [ $runner = 1 ] && ! available "$vnc"; }; then
 		build "$vnc" --build-arg BASE_IMAGE="$client" "$root/vnc"
+		build "$prefix/rac-gui:$version" --build-arg BASE_IMAGE="$vnc" "$root/rac-gui"
 		new_vnc=1
 	fi
 	if [ $new_client = 1 ] || [ $runner = 1 ]; then
 		vrunners "$version" "$client" ''
+		build "$prefix/jenkins:$version-vrunner" --build-arg BASE_IMAGE="$prefix/vrunner:$version" "$root/jenkins"
 	fi
 	if [ $new_vnc = 1 ] || [ $runner = 1 ]; then
 		vrunners "$version" "$vnc" -vnc
+		build "$prefix/test-utils:$version" --build-arg BASE_IMAGE="$prefix/vrunner:$version-vnc" "$root/test-utils"
 	fi
 }
 
@@ -141,14 +167,25 @@ edt() {
 	local version=$1
 	distr_args
 	build "$prefix/edt:$version" "${distr[@]}" --build-arg EDT_VERSION="$version" "$root/edt"
+	stage "1c-nest-build/edt-oscript:$version" --build-arg BASE_IMAGE="$prefix/edt:$version" "$root/onescript"
+	build "$prefix/edt-vrunner:$version" --build-arg BASE_IMAGE="1c-nest-build/edt-oscript:$version" "$root/edt-vrunner"
+	build "$prefix/coverage:$version" --build-arg EDT_IMAGE="$prefix/edt:$version" "$root/coverage"
+	build "$prefix/jenkins:$version-edt" --build-arg BASE_IMAGE="$prefix/edt-vrunner:$version" \
+		--build-arg COVERAGE_IMAGE="$prefix/coverage:$version" --target with-coverage "$root/jenkins"
+	if [[ $version == 2026.1.* ]]; then
+		build "$prefix/edt-mcp:$version" --build-arg BASE_IMAGE="$prefix/edt:$version" "$root/edt-mcp"
+		build "$prefix/edt-codepilot:$version" --build-arg BASE_IMAGE="$prefix/edt:$version" --build-arg PLUGIN=codepilot "$root/edt-mcp"
+	fi
 }
 
 case ${1:-} in
 tools) tools ;;
+executor) executor executor "${2:-3.0.2.2}" ;;
+elementscript) executor elementscript "${2:-10.0.4}" ;;
 platform) platform "${2:?версия}" ;;
 edt) edt "${2:?версия}" ;;
 *)
-	echo 'Использование: build.sh tools | platform <версия> | edt <версия>' >&2
+	echo 'Использование: build.sh tools | platform <версия> | edt <версия> | executor | elementscript' >&2
 	exit 1
 	;;
 esac

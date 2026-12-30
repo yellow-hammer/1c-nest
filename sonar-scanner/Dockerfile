@@ -1,0 +1,11 @@
+# Для анализа BSL нужны справочные файлы конкретной версии платформы.
+ARG BASE_IMAGE=ghcr.io/yellow-hammer/1c-nest/platform:8.3.27
+FROM ${BASE_IMAGE} AS platform
+ARG ONEC_VERSION
+RUN test "$ONEC_VERSION" = "$(basename "$(readlink -f /opt/1cv8/current)")" \
+ && mkdir /help && cd /opt/1cv8/current && cp shcntx_root.hbk shcntx_ru.hbk shlang_root.hbk shlang_ru.hbk /help/
+
+FROM sonarsource/sonar-scanner-cli:12.1.0.3233_8.0.1@sha256:23ca0f137965d9dff2198074043fd48d386280bc5d0ccac8c8349cea4cf096a9
+ARG ONEC_VERSION
+ENV ONEC_VERSION=${ONEC_VERSION} ONEC_HELP=/opt/1cv8/x86_64/${ONEC_VERSION}
+COPY --from=platform /help/ /opt/1cv8/x86_64/${ONEC_VERSION}/

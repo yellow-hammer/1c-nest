@@ -20,6 +20,7 @@ RUN --mount=type=secret,id=ONEC_LOGIN,env=ONEC_LOGIN,required=true \
 
 FROM ${BASE_IMAGE} AS install
 ARG ONEC_VERSION
+ARG CLIENT=full
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 RUN --mount=type=bind,source=deps.sh,target=/tmp/deps.sh \
     bash /tmp/deps.sh install "${ONEC_VERSION:?}"
@@ -30,12 +31,23 @@ if [ -z "$installer" ]; then
 	exit 1
 fi
 install -m 0755 "$installer" /tmp/setup-full.run
-/tmp/setup-full.run --mode unattended --enable-components server,client_full,ru
+case $CLIENT in
+	full) /tmp/setup-full.run --mode unattended --enable-components server,client_full,ru ;;
+	thin) /tmp/setup-full.run --mode unattended --enable-components client_thin,ru \
+		--disable-components client_full,server,ws,config_storage_server ;;
+	*) exit 2 ;;
+esac
 rm -f /tmp/setup-full.run
 EOF
 RUN <<'EOF'
 dir=/opt/1cv8/x86_64/${ONEC_VERSION}
-for bin in ibcmd ibsrv 1cv8 1cv8c; do
+bins=(1cv8c)
+if [ "$CLIENT" = full ]; then
+	bins+=(ibcmd ibsrv 1cv8)
+else
+	for bin in 1cv8 ibsrv ibcmd ragent; do test ! -f "$dir/$bin" || exit 1; done
+fi
+for bin in "${bins[@]}"; do
 	[ -x "$dir/$bin" ] || { echo "Установщик не поставил $dir/$bin" >&2; ls -la "$dir" >&2; exit 1; }
 done
 # Установщики агента клиентского приложения для других систем и документация
@@ -52,7 +64,9 @@ if [ -e "$dir/webkit2_extu-3.0.so.wk41" ]; then
 	rm -f "$dir/webkit2_extu-3.0.so.wk41"
 fi
 mkdir -p /opt/1cv8/conf
-printf '\nDisableUnsafeActionProtection=.*\n' >>/opt/1cv8/conf/conf.cfg
+if [ "$CLIENT" = full ]; then
+	printf '\nDisableUnsafeActionProtection=.*\n' >>/opt/1cv8/conf/conf.cfg
+fi
 ln -sfn "$dir" /opt/1cv8/current
 EOF
 
@@ -73,8 +87,9 @@ WORKDIR /workspace
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["bash"]
 
-FROM runtime AS client
+FROM runtime AS programs
 ARG ONEC_VERSION
+ARG CLIENT=full
 COPY --from=install /opt/1cv8 /opt/1cv8
 # Системных библиотек должно хватать всем программам и модулям платформы
 RUN <<'EOF'
@@ -90,8 +105,14 @@ if [ -n "$missing" ]; then
 	echo "$missing" >&2
 	exit 1
 fi
-ibcmd --version
+if [ "$CLIENT" = full ]; then ibcmd --version; fi
 EOF
 ENV ONEC_VERSION=${ONEC_VERSION}
+FROM programs AS thin-client
+ENTRYPOINT ["/usr/bin/tini","--","1c-nest-display","1cv8c"]
+CMD ["ENTERPRISE"]
+LABEL org.opencontainers.image.title="1C:Enterprise thin client ${ONEC_VERSION}"
+
+FROM programs AS client
 LABEL org.opencontainers.image.title="1C:Enterprise ${ONEC_VERSION}" \
       org.opencontainers.image.version="${ONEC_VERSION}"
