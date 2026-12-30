@@ -11,8 +11,8 @@ cleanup() {
 	if [[ $1 != 0 && -s $KUBECONFIG ]]; then
 		kubectl get pods,svc,pvc || true
 		kubectl get events --sort-by=.lastTimestamp | tail -40 || true
-		for job in demo-onec-init demo-onec-test; do
-			kubectl logs --tail=30 "job/$job" || true
+		for resource in job/demo-onec-init pod/demo-onec-test; do
+			kubectl logs --tail=30 "$resource" || true
 		done
 	fi
 	kind delete cluster --name "$name"
@@ -41,6 +41,7 @@ release=(demo deploy/helm/1c-nest --wait --timeout 8m
 helm install "${release[@]}"
 kubectl get pods,svc,pvc
 helm test demo --logs --timeout 6m
+kubectl delete pod demo-onec-test
 sql=(kubectl exec demo-onec-postgres-0 -- psql -d demo -v ON_ERROR_STOP=1 -Atc)
 tables=$("${sql[@]}" "select count(*) from pg_tables where schemaname='public'")
 ((tables > 0))

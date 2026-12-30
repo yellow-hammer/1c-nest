@@ -40,39 +40,35 @@ spec:
 {{- end }}
 {{- if .Values.test.enabled }}
 ---
-apiVersion: batch/v1
-kind: Job
+# Helm 3 запрашивает логи по имени хука. У Pod, созданного Job, имя с суффиксом.
+apiVersion: v1
+kind: Pod
 metadata:
   name: {{ $name }}-test
   annotations:
     helm.sh/hook: test
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
-  # helm test --logs читает журнал Pod после успешного завершения Job.
-  ttlSecondsAfterFinished: 600
-  backoffLimit: 0
   activeDeadlineSeconds: 300
-  template:
-    spec:
-      {{- include "nest.pod" . | nindent 6 }}
-      restartPolicy: Never
-      containers:
-        - name: test
-          image: "{{ .Values.registry }}/vrunner:{{ .Values.platform }}{{ .Values.test.runnerSuffix }}"
-          {{- include "nest.container" . | nindent 10 }}
-          command: ["/bin/bash","-ec"]
-          args:
-            - |
-              {{- if .Values.cluster.enabled }}
-              rac cluster list {{ $name }}-cluster-0:1545 | grep '^cluster '
-              {{- end }}
-              {{- if .Values.web.enabled }}
-              curl -fsS http://{{ $name }}-web:8080/health
-              {{- end }}
-              {{- if eq .Values.test.runnerSuffix "-vrunner2" }}
-              vrunner init-dev --ibcmd --ibconnection /F/tmp/ib
-              {{- else }}
-              vrunner infobase init --ibcmd --ibconnection /F/tmp/ib
-              {{- end }}
-              test -s /tmp/ib/1Cv8.1CD
+  {{- include "nest.pod" . | nindent 2 }}
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: "{{ .Values.registry }}/vrunner:{{ .Values.platform }}{{ .Values.test.runnerSuffix }}"
+      {{- include "nest.container" . | nindent 6 }}
+      command: ["/bin/bash","-ec"]
+      args:
+        - |
+          {{- if .Values.cluster.enabled }}
+          rac cluster list {{ $name }}-cluster-0:1545 | grep '^cluster '
+          {{- end }}
+          {{- if .Values.web.enabled }}
+          curl -fsS http://{{ $name }}-web:8080/health
+          {{- end }}
+          {{- if eq .Values.test.runnerSuffix "-vrunner2" }}
+          vrunner init-dev --ibcmd --ibconnection /F/tmp/ib
+          {{- else }}
+          vrunner infobase init --ibcmd --ibconnection /F/tmp/ib
+          {{- end }}
+          test -s /tmp/ib/1Cv8.1CD
 {{- end }}
