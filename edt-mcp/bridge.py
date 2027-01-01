@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 
+port = 8765
 headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 secret = Path("/tmp/bearer")
 if secret.exists():
@@ -11,7 +12,7 @@ if secret.exists():
 
 
 def request(message):
-    connection = http.client.HTTPConnection("127.0.0.1", 8765, timeout=300)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=300)
     try:
         connection.request("POST", "/mcp", json.dumps(message).encode(), headers)
         response = connection.getresponse()
@@ -41,17 +42,21 @@ def exchange(message):
     return reply
 
 
+def check():
+    info = exchange({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                     "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                                "clientInfo": {"name": "1c-nest", "version": "1"}}})
+    print(info["result"]["serverInfo"]["name"])
+    exchange({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    tools = exchange({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
+    if not tools:
+        sys.exit("Пустой список инструментов MCP")
+    print("MCP tools:", len(tools))
+
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
-        info = exchange({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                         "params": {"protocolVersion": "2025-03-26", "capabilities": {},
-                                    "clientInfo": {"name": "1c-nest", "version": "1"}}})
-        print(info["result"]["serverInfo"]["name"])
-        exchange({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        tools = exchange({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
-        if not tools:
-            sys.exit("Пустой список инструментов MCP")
-        print("MCP tools:", len(tools))
+        check()
     else:
         for line in sys.stdin:
             msg = {}

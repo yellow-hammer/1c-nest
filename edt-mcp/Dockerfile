@@ -4,17 +4,18 @@ FROM ${BASE_IMAGE}
 ARG PLUGIN=ditrix
 ENV EDT_HOME=/opt/1C/1CE/edt MCP_PLUGIN=${PLUGIN}
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    xvfb xauth xdg-utils curl unzip dbus-x11 python3 libwebkit2gtk-4.0-37 \
+    xvfb xauth xdg-utils curl unzip dbus-x11 python3 socat libwebkit2gtk-4.0-37 \
  && rm -rf /var/lib/apt/lists/* && useradd --create-home --uid 10001 edt \
- && chown edt /workspace
+ && install -d -o edt -g edt -m 700 /run/mcp && chown edt /workspace
 RUN --mount=type=bind,source=plugins.lock,target=/tmp/plugins.lock <<'EOF'
 set -eu
 key=$MCP_PLUGIN
 case "$key:$EDT_VERSION" in ditrix:2025.2.*) key=ditrix-2025 ;; esac
-read -r name sha url feature <<LOCK
+read -r name version sha url feature <<LOCK
 $(grep "^$key " /tmp/plugins.lock)
 LOCK
 test "$name" = "$key"
+case "$url" in */v"$version"/*) ;; *) exit 1 ;; esac
 curl -fsSL --retry 4 -o /tmp/update.zip "$url"
 echo "$sha  /tmp/update.zip" | sha256sum -c -
 unzip -q /tmp/update.zip -d /tmp/update
