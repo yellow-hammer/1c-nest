@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+if command -v 1c-nest-display >/dev/null 2>&1; then
+	exec 1c-nest-display gitsync "$@"
+fi
+exec gitsync "$@"

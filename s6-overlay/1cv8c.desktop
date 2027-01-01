@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=1C:Enterprise thin client
+Name[ru]=1С:Предприятие (тонкий клиент)
+Exec=/opt/1cv8/current/1cv8c
+Terminal=false
+Icon=applications-office
+Categories=Office;

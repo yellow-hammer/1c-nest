@@ -7,7 +7,14 @@ tmp=$(mktemp -d)
 export POSTGRES_PASSWORD_FILE="$tmp/password" ONEC_HTTP_PORT=0 ONEC_STANDALONE_PORT=0
 export ONEC_IB=demo ONEC_DB=demo ONEC_CLUSTER=cluster PG_VERSION=17.11
 project="nest-ci-$(cat /proc/sys/kernel/random/uuid)"
-stack=(docker compose --project-name "$project" -f compose.yaml --profile stack --profile standalone)
+stack=(docker compose --project-name "$project" -f compose.yaml)
+endpoint=cluster
+if [[ ${SEPARATE_RAS:-0} == 1 ]]; then
+	export RAS_HOST_PORT=0
+	stack+=(-f deploy/compose.ras.yaml -f deploy/compose.config.yaml)
+	endpoint=ras
+fi
+stack+=(--profile stack --profile standalone)
 # shellcheck disable=SC2329
 cleanup() {
 	"${stack[@]}" down -v --timeout 15
@@ -27,8 +34,14 @@ fi
 "${stack[@]}" exec -T web curl -sS -m 15 -o /dev/null -w 'HTTP ibsrv %{http_code}\n' http://standalone:8314/
 "${stack[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 180 standalone
 "${stack[@]}" exec -T web curl -sS -m 15 -o /dev/null -w 'HTTP ibsrv после перезапуска %{http_code}\n' http://standalone:8314/
-cluster=$("${stack[@]}" ps -q cluster)
-docker run --rm -i --network "container:$cluster" --entrypoint python3 "$IMAGE_PREFIX/rac-gui:$ONEC_VERSION" - <tests/rac.py
+if [[ $endpoint == ras ]]; then
+	"${stack[@]}" exec -T cluster sh -ec '
+		test -s /opt/1cv8/conf/nethasp.ini && test -s /opt/1cv8/conf/logcfg.xml
+		! ss -H -ltn "sport = :1545" | grep -q .'
+	"${stack[@]}" exec -T ras rac cluster list localhost:1545 | grep '^cluster '
+fi
+ras=$("${stack[@]}" ps -q "$endpoint")
+docker run --rm -i --network "container:$ras" --entrypoint python3 "$IMAGE_PREFIX/rac-gui:$ONEC_VERSION" - <tests/rac.py
 tables=$("${stack[@]}" exec -T postgres psql -d demo -Atc "select count(*) from pg_tables where schemaname='public'")
 ((tables > 0))
 echo "В базе demo таблиц: $tables"

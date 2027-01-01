@@ -1,0 +1,32 @@
+# docker compose -f compose.yaml -f deploy/compose.ras.yaml up -d --wait
+services:
+  cluster:
+    environment:
+      RAS_PORT: none
+    healthcheck:
+      test: ["CMD-SHELL", "ss -H -ltn 'sport = :1540' | grep -q ."]
+  ras:
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/${ONEC_SERVER_PACKAGE:-server}:${ONEC_VERSION:-8.3.27}
+    platform: ${ONEC_SERVER_PLATFORM:-linux/amd64}
+    user: "999:999"
+    environment:
+      HOME: /home/usr1cv8
+    depends_on:
+      cluster: {condition: service_healthy}
+    command: ["ras", "cluster", "--port=1545", "cluster:1540"]
+    ports: ["127.0.0.1:${RAS_HOST_PORT:-1545}:1545"]
+    healthcheck:
+      test: ["CMD-SHELL", "rac cluster list localhost:1545 | grep -q '^cluster '"]
+      start_period: 30s
+      interval: 5s
+      retries: 12
+  init:
+    environment:
+      RAS_ADDRESS: ras:1545
+    depends_on:
+      ras: {condition: service_healthy}
+  admin:
+    environment:
+      RAS_ADDRESS: ras:1545
+    depends_on:
+      ras: {condition: service_healthy}

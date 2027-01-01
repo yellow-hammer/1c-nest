@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://v8.1c.ru/v8/tech-log">
+    <log location="/home/usr1cv8/.1cv8/techlog" history="24">
+        <event><eq property="name" value="EXCP"/></event>
+        <event><eq property="name" value="CONN"/></event>
+        <event><eq property="name" value="CLSTR"/></event>
+        <property name="all"/>
+    </log>
+</config>
