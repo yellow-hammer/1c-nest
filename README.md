@@ -45,7 +45,7 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 
 | Образ | Когда нужен |
 |---|---|
-| [server32:8.3.27](server/Dockerfile) | Сервер из 32-битного дистрибутива 1С. Запуск с `--platform linux/386` на ядре с поддержкой i386 |
+| [server32:8.3.27](server/Dockerfile) | 32-битный кластер, RAS и хранилище. Нужна поддержка `linux/386`. Для `ibcmd` и `ibsrv` используйте `server` той же версии |
 | [oscript-utils:2.2.1](test-utils/Dockerfile) | OneScript, yard, gitsync, vanessa-runner, ADD, Packman, Deployka и Vanessa Automation без платформы |
 | [postgres:17.11](postgres/Dockerfile) | PostgreSQL для 1С из пакетов Postgres Professional, UTF-8, русский и английский языки |
 | [web:8.3.27](web/Dockerfile) | Apache 2.4 с модулем 1С. Публикация базы по `/base/` или хранилища по `/repo/repo.1ccr/` |
@@ -138,7 +138,7 @@ bash scripts/build.sh edt 2026.1.3
 .\scripts\build.ps1 edt 2025.2.6
 ```
 
-Для `server32` укажите каталог с `setup-full-<версия>-i386.run`. При сборке `platform` через yard для 8.3.27 загружаются обе архитектуры. С локальным `DISTR` запустите `server32` отдельно.
+Для `server32` укажите каталог с `setup-full-<версия>-i386.run`. При сборке `platform` через yard для 8.3.27 загружаются обе архитектуры. С локальным `DISTR` запустите `server32` отдельно. Для кластера, инициализации базы и хранилища в Compose задайте `ONEC_SERVER_PACKAGE=server32` и `ONEC_SERVER_PLATFORM=linux/386`.
 
 ### Как собрать свой набор
 

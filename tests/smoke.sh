@@ -74,11 +74,16 @@ downloader() {
 	fi
 }
 
+cluster() {
+	local image=$1
+	serves "$image: ragent и ras" '^cluster +:' 'rac cluster list localhost:1545' "$image"
+	serves "$image: crserver" ':1542 ' 'ss -ltn | grep ":1542 "' "$image" crserver
+}
+
 server() {
 	local image=$1 version=$2
 	expect "$image: ibcmd --version" "${version//./\\.}" "$image" ibcmd --version
-	serves "$image: ragent и ras" '^cluster +:' 'rac cluster list localhost:1545' "$image"
-	serves "$image: crserver" ':1542 ' 'ss -ltn | grep ":1542 "' "$image" crserver
+	cluster "$image"
 	standalone "$image"
 }
 
@@ -281,14 +286,19 @@ for image in "${images[@]}"; do
 		expect "$image: EDT и vanessa-runner" '^3\.' --entrypoint sh "$image" -ec '1cedtcli -version && vrunner --version' ;;
 	edt-desktop)
 		serves "$image: рабочий стол EDT и Disable Editing" '^ready$' \
-			'grep -q "^org.mard.dt.editing.ui," "$EDT_HOME/configuration/org.eclipse.equinox.simpleconfigurator/bundles.info" && curl -fsS -o /dev/null http://127.0.0.1:6080/ && xwininfo -display :0 -root -tree | grep -q "1C:Enterprise Development Tools" && echo ready' --network none "$image" ;;
+			'grep -q "^org.mard.dt.editing.ui," "$EDT_HOME/configuration/org.eclipse.equinox.simpleconfigurator/bundles.info" && curl -fsS -o /dev/null http://127.0.0.1:6080/ && xwininfo -display :0 -root -tree | grep -q "1C:Enterprise Development Tools" && echo ready' --network none --hostname localhost "$image" ;;
 	edt-mcp | edt-codepilot)
 		expect "$image: MCP initialize и tools/list" 'MCP tools: [1-9]' --network none "$image" --check ;;
 	server32)
-		expect "$image: 32-разрядный ragent" '^i386$' "$image" bash -ec '
-			test "$(od -An -t u1 -j4 -N1 /opt/1cv8/current/ragent | tr -d " ")" = 1
+		expect "$image: 32-разрядные службы кластера и хранилища" '^i386$' "$image" bash -ec '
+			cd /opt/1cv8/current
+			test "$(basename "$(pwd -P)")" = "$ONEC_VERSION"
+			for bin in ragent rmngr rphost ras rac crserver; do
+				test "$(od -An -t u1 -j4 -N1 "$bin" | tr -d " ")" = 1
+			done
+			test ! -e ibcmd && test ! -e ibsrv || exit 1
 			dpkg --print-architecture'
-		server "$image" "$tag" ;;
+		cluster "$image" ;;
 	server) server "$image" "${tag%%-*}" ;;
 	platform) client "$image" "${tag%%-*}" ;;
 	client-vnc) client_vnc "$image" ;;

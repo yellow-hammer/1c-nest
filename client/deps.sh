@@ -17,7 +17,7 @@ fi
 packages=(ca-certificates curl)
 if [ "$stage" = runtime ]; then
 	packages+=(
-		locales tzdata procps iproute2
+		locales tzdata procps iproute2 netbase
 		fontconfig fonts-dejavu-core
 		libwebkit2gtk-4.0-37 libglu1-mesa libsm6 libxxf86vm1 libcups2 libgsf-1-114 libodbc1
 		xvfb xauth dbus-x11 tini libnss-wrapper

@@ -316,6 +316,7 @@ jobs:
         run: |
           docker build -q -t "$IMAGE_PREFIX/postgres:17.11" postgres
           ONEC_VERSION="$VERSION" bash tests/stack.sh
+          ONEC_SERVER_PACKAGE=server32 ONEC_SERVER_PLATFORM=linux/386 ONEC_VERSION="$VERSION" bash tests/stack.sh
 
       - name: Установить и обновить стенд в Kubernetes
         if: startsWith(matrix.version, '8.3.27.') && contains(needs.plan.outputs.changed, 'all')

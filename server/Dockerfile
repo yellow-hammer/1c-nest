@@ -1,5 +1,5 @@
 # Сервер 1С:Предприятия для Linux: агент кластера с сервером администрирования, сервер хранилища
-# конфигураций, ibcmd, ibsrv и модули веб-сервера. Клиентов и конфигуратора нет.
+# конфигураций и модули веб-сервера. В amd64 также входят ibcmd и ibsrv. Клиентов и конфигуратора нет.
 # Дистрибутив скачивается при сборке, учётная запись releases.1c.ru передаётся секретами из переменных
 # ONEC_LOGIN и ONEC_PASSWORD:
 #   docker build --secret id=ONEC_LOGIN --secret id=ONEC_PASSWORD --build-arg ONEC_VERSION=<версия> \
@@ -55,6 +55,9 @@ if [ -e "$dir/1cv8" ] || [ -e "$dir/1cv8c" ]; then
 	echo 'Установщик поставил клиент' >&2
 	exit 1
 fi
+# Файловый режим 32-битного автономного сервера зависает при открытии 1CD.
+# В Compose для него предусмотрен отдельный сервис той же версии на amd64.
+if [ "$arch" = i386 ]; then rm -f "$dir/ibcmd" "$dir/ibsrv"; fi
 rm -rf "$dir/ExtDst" "$dir/docs" "$dir"/readme*
 # Своя libstdc++ платформы старше системной
 rm -f "$dir"/libstdc++.so.6*
@@ -65,7 +68,8 @@ FROM ${BASE_IMAGE} AS server
 ARG ONEC_VERSION
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 RUN <<'EOF'
-packages=(ca-certificates curl locales tzdata procps iproute2 tini
+# Без /etc/services из netbase ibcmd 8.3.20 падает при определении имени компьютера.
+packages=(ca-certificates curl locales tzdata procps iproute2 netbase tini
 	fontconfig fonts-dejavu-core libgsf-1-114 libodbc1 liblcms2-2)
 # ibsrv 8.5 запускает службу полнотекстового поиска на Java.
 if dpkg --compare-versions "$ONEC_VERSION" ge 8.5; then
@@ -104,7 +108,7 @@ if [ -n "$missing" ]; then
 	echo "$missing" >&2
 	exit 1
 fi
-./ibcmd --version
+if [ -x ./ibcmd ]; then ./ibcmd --version; fi
 EOF
 ENV LANG=ru_RU.UTF-8 \
     LC_ALL=ru_RU.UTF-8 \

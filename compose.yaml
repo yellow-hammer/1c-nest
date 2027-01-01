@@ -1,6 +1,7 @@
 name: 1c-nest
 x-server: &server
-  image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/server:${ONEC_VERSION:-8.3.27}
+  image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/${ONEC_SERVER_PACKAGE:-server}:${ONEC_VERSION:-8.3.27}
+  platform: ${ONEC_SERVER_PLATFORM:-linux/amd64}
   user: "999:999"
   stop_grace_period: 45s
   environment:
@@ -18,6 +19,30 @@ services:
       interval: 15s
       timeout: 10s
       retries: 5
+
+  standalone:
+    profiles: [standalone]
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/server:${ONEC_VERSION:-8.3.27}
+    platform: linux/amd64
+    user: "999:999"
+    environment:
+      HOME: /home/usr1cv8
+    volumes: [standalone:/home/usr1cv8/.1cv8]
+    ports: ["127.0.0.1:${ONEC_STANDALONE_PORT:-8314}:8314"]
+    command:
+      - bash
+      - -ec
+      - |
+        cd /home/usr1cv8/.1cv8
+        if [ ! -e base/1Cv8.1CD ]; then
+          ibcmd infobase create --db-path=/home/usr1cv8/.1cv8/base
+        fi
+        exec ibsrv --db-path=/home/usr1cv8/.1cv8/base --data=/home/usr1cv8/.1cv8/data --address=0.0.0.0 --port=8314
+    healthcheck:
+      test: ["CMD", "curl", "-sS", "-m", "5", "-o", "/dev/null", "http://127.0.0.1:8314/"]
+      start_period: 30s
+      interval: 5s
+      retries: 12
 
   postgres:
     profiles: [db, stack]
@@ -120,6 +145,7 @@ volumes:
   cluster:
   storage:
   desktop:
+  standalone:
 secrets:
   postgres:
     file: ${POSTGRES_PASSWORD_FILE:-./.pg-password}
