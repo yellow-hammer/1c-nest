@@ -11,30 +11,43 @@
 ARG DOWNLOADER_IMAGE=ghcr.io/yellow-hammer/1c-nest/downloader:latest
 ARG BASE_IMAGE=ubuntu:22.04
 
-FROM ${DOWNLOADER_IMAGE} AS distr
+FROM --platform=$BUILDPLATFORM ${DOWNLOADER_IMAGE} AS distr
+ARG DIST_KIND=platform
 ARG ONEC_VERSION
 ARG ONEC_PREVIEW=false
 RUN --mount=type=secret,id=ONEC_LOGIN,env=ONEC_LOGIN,required=true \
     --mount=type=secret,id=ONEC_PASSWORD,env=ONEC_PASSWORD,required=true \
-    onec-download platform "${ONEC_VERSION:?}" /distr
+    onec-download "$DIST_KIND" "${ONEC_VERSION:?}" /distr
 
 FROM ${BASE_IMAGE} AS install
 ARG ONEC_VERSION
+ARG ONEC_LANGUAGES=all
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 RUN --mount=type=bind,from=distr,target=/mnt/distr <<'EOF'
-installer=$(find /mnt/distr -type f -name "setup-full-${ONEC_VERSION:?}-x86_64.run" | head -1)
+if [ "$(dpkg --print-architecture)" = i386 ]; then arch=i386; else arch=x86_64; fi
+installer=$(find /mnt/distr -type f -name "setup-full-${ONEC_VERSION:?}-$arch.run" | head -1)
 if [ -z "$installer" ]; then
-	echo "В дистрибутиве нет setup-full-${ONEC_VERSION}-x86_64.run" >&2
+	echo "В дистрибутиве нет setup-full-${ONEC_VERSION}-$arch.run" >&2
 	exit 1
 fi
 install -m 0755 "$installer" /tmp/setup-full.run
+# Состав зависит от версии. Английский встроен, ws — компонент веб-сервера.
+available=$({ /tmp/setup-full.run --help 2>&1 || true; } | grep -E '(langs,|,langs|,ru,|,de,|,client_thin,|,server_admin,)' | tr ', ' '\n' | grep -Ex '[a-z]{2}(_[A-Z]{2})?' | grep -Ev '^(ws|en)$' | sort -u | paste -sd, -)
+languages=$ONEC_LANGUAGES
+if [[ $languages == all ]]; then languages=$available; fi
+[[ $languages =~ ^[a-z]{2}(_[A-Z]{2})?(,[a-z]{2}(_[A-Z]{2})?)*$ ]] || exit 2
+for lang in ${languages//,/ }; do
+	[[ ,$available, == *",$lang,"* ]] || { echo "Язык $lang недоступен. Есть $available" >&2; exit 2; }
+done
+echo "Языки платформы: $languages"
 # Клиент установщик ставит и без просьбы
-/tmp/setup-full.run --mode unattended --enable-components server,ws,config_storage_server,ru \
+/tmp/setup-full.run --mode unattended --enable-components "server,ws,config_storage_server,$languages" \
 	--disable-components client_full
 rm -f /tmp/setup-full.run
 EOF
 RUN <<'EOF'
-dir=/opt/1cv8/x86_64/${ONEC_VERSION}
+if [ "$(dpkg --print-architecture)" = i386 ]; then arch=i386; else arch=x86_64; fi
+dir=/opt/1cv8/$arch/${ONEC_VERSION}
 for bin in ragent rmngr rphost ras rac ibcmd ibsrv crserver webinst; do
 	[ -x "$dir/$bin" ] || { echo "Установщик не поставил $dir/$bin" >&2; exit 1; }
 done
@@ -53,7 +66,7 @@ ARG ONEC_VERSION
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 RUN <<'EOF'
 packages=(ca-certificates curl locales tzdata procps iproute2 tini
-	fontconfig fonts-dejavu-core libgsf-1-114 libodbc1)
+	fontconfig fonts-dejavu-core libgsf-1-114 libodbc1 liblcms2-2)
 # ibsrv 8.5 запускает службу полнотекстового поиска на Java.
 if dpkg --compare-versions "$ONEC_VERSION" ge 8.5; then
 	packages+=(openjdk-17-jre-headless)

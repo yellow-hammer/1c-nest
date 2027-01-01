@@ -1,5 +1,5 @@
 #!/bin/bash
-# Публикация образов в ghcr.io.
+# Публикация образов в ghcr.io или настроенный приватный реестр.
 #   publish.sh <файл со списком образов от build.sh> [<версия> <линейка>]
 # С линейкой каждый образ получает и её тег: vrunner:8.3.27.2342-vnc -> vrunner:8.3.27-vnc.
 # Пакеты onescript, downloader и ci открытые: в их образах не должно быть файлов 1С.
@@ -16,6 +16,9 @@ if [ "${GITHUB_REF:-}" != refs/heads/main ] || [ "${GITHUB_EVENT_NAME:-}" = pull
 	echo 'Публикация разрешена только из main' >&2
 	exit 1
 fi
+# shellcheck source=scripts/registry.sh
+source "$(dirname "$0")/registry.sh"
+check_registry "$GITHUB_EVENT_NAME" "$GITHUB_REF"
 list=${1:?файл со списком образов}
 version=${2:-}
 line=${3:-}
@@ -28,6 +31,15 @@ for image in "${images[@]}"; do
 		[[ $line == "${version%.*}" && ${image##*:} == "$version"* ]] || exit 1
 	fi
 done
+
+if [[ ${EXTERNAL:-false} == true ]]; then
+	public=''
+	for i in "${!images[@]}"; do
+		src=${images[i]}
+		images[i]="$NEST_REGISTRY/${src##*/}"
+		docker tag "$src" "${images[i]}"
+	done
+fi
 
 is_public() {
 	[[ $public == *" ${1##*/} "* ]]
@@ -43,6 +55,10 @@ private_or_die() {
 	printf 'FROM scratch\nLABEL org.opencontainers.image.source=%s\nCOPY <<EOF /visibility-check\nno 1C content\nEOF\n' \
 		"${IMAGE_SOURCE:?}" | docker build -q -t "$repo:visibility-check" - >/dev/null
 	docker push -q "$repo:visibility-check" >/dev/null
+	if [[ ${EXTERNAL:-false} == true ]]; then
+		verify_private "$repo:visibility-check"
+		return
+	fi
 	for try in 1 2 3; do
 		code=$(anonymous "$repo")
 		case $code in

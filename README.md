@@ -1,6 +1,6 @@
 # 1c-nest
 
-Образы 1С для Linux x86-64. Один и тот же образ можно запустить из 1C: Platform Tools, в CI и в Kubernetes. Для сборки нужен Docker с BuildKit.
+Образы 1С для Linux x86-64 и отдельный сервер для Linux i386. Один и тот же образ можно запустить из 1C: Platform Tools, в CI и в Kubernetes. Для сборки нужен Docker с BuildKit.
 
 [Выбрать образ](#образы) · [Стенд с PostgreSQL и Apache](deploy/README.md#стенд-с-postgresql-и-apache) · [Инструменты и MCP](TOOLS.md) · [Настроить 1CPT](#1c-platform-tools) · [Запустить Compose и Kubernetes](deploy/README.md) · [Подключить CI](CI.md) · [Собрать у себя](#сборка)
 
@@ -23,6 +23,8 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 
 ## Образы
 
+В [матрице CI](versions.json) платформы 8.3.20–8.3.27 и 8.5.1, а также EDT 2023.3, 2024.2, 2025.2 и 2026.1. Линейку 8.5.4 проверяем отдельно с `preview=true`. В образы входят все языки выбранной поставки. Состав можно ограничить при сборке.
+
 В таблице опущен префикс `ghcr.io/yellow-hammer/1c-nest/`. Для платформы и EDT выбирайте конкретную сборку (например, `8.3.27.2490`) или линейку (`8.3.27`). При сборке линейки загрузчик выбирает новейшую стабильную версию. Для воспроизводимой сборки фиксируйте образ по digest.
 
 Для [ручной проверки ознакомительной платформы](CI.md#проверка-ознакомительной-версии) есть параметр `preview`. Такие запуски не обновляют пакеты организации.
@@ -43,16 +45,19 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 
 | Образ | Когда нужен |
 |---|---|
+| [server32:8.3.27](server/Dockerfile) | Сервер из 32-битного дистрибутива 1С. Запуск с `--platform linux/386` на ядре с поддержкой i386 |
+| [oscript-utils:2.2.1](test-utils/Dockerfile) | OneScript, yard, gitsync, vanessa-runner, ADD, Packman, Deployka и Vanessa Automation без платформы |
 | [postgres:17.11](postgres/Dockerfile) | PostgreSQL для 1С из пакетов Postgres Professional, UTF-8, русский и английский языки |
 | [web:8.3.27](web/Dockerfile) | Apache 2.4 с модулем 1С. Публикация базы по `/base/` или хранилища по `/repo/repo.1ccr/` |
 | [thin-client:8.3.27](client/Dockerfile) | Отдельная установка тонкого клиента для серверной базы или веб-сервера |
-| [rac-gui:8.3.27](rac-gui/gui.py) | Монитор через RAS в браузере. Кластеры, базы, сеансы, соединения, блокировки, рабочие процессы |
-| [test-utils:8.3.27](test-utils/Dockerfile) | vanessa-runner 3, VNC, снимки экрана, xdotool, ImageMagick, Pandoc и Git LFS |
+| [rac-gui:8.3.27](rac-gui/gui.py) | Администрирование через RAS в браузере. По умолчанию доступен просмотр, изменения требуют подтверждения |
+| [test-utils:8.3.27](test-utils/Dockerfile) | vanessa-runner 3, ADD, Packman, Deployka, Vanessa Automation, VNC, снимки экрана, xdotool, ImageMagick, Pandoc и Git LFS |
 | [sonar-scanner:8.3.27](sonar-scanner/Dockerfile) | SonarScanner CLI со справкой BSL из выбранной версии платформы |
 | [executor:3.0.2.2](executor/Dockerfile) | 1С:Исполнитель, отдельный ключ developer.1c.ru или локальный архив |
+| [edt-desktop:2026.1](edt-desktop/Dockerfile) | Графическая EDT с плагином Disable Editing, VNC и noVNC |
 | [edt-vrunner:2026.1](edt-vrunner/Dockerfile) | EDT CLI, OneScript 2 и vanessa-runner 3 |
 | [coverage:2026.1](coverage/Dockerfile) | Coverage41C 2.8.0, Java 21, отладочные библиотеки EDT |
-| [edt-mcp:2026.1](edt-mcp/Dockerfile), [edt-codepilot:2026.1](edt-mcp/plugins.lock) | Два раздельных MCP-сервера для EDT 2026.1. Подключение по stdio без сетевых портов |
+| [edt-mcp:2026.1](edt-mcp/Dockerfile), [edt-codepilot:2026.1](edt-mcp/plugins.lock) | Два раздельных MCP-сервера для EDT 2025.2 (с 2025.2.3) и 2026.1. Подключение по stdio без сетевых портов |
 | [jenkins](jenkins/Dockerfile) | Входящий агент для Kubernetes и Swarm-клиент. Теги `2.2.1`, `8.3.27-vrunner`, `2026.1-edt` |
 
 В [примерах запуска](TOOLS.md) показаны анализ кода, отладка, MCP и Jenkins. Для кластера, сервера хранилища, PostgreSQL, Apache и рабочего стола доступен [Helm-чарт](deploy/helm/1c-nest).
@@ -122,7 +127,28 @@ bash scripts/build.sh edt 2026.1.3
 
 С готовым дистрибутивом укажите `DISTR` и для EDT. Для платформы нужен `setup-full-<версия>-x86_64.run`, для EDT распакованный офлайн-дистрибутив с `1ce-installer-cli`. Чтобы собрать сервер с веб-модулем, добавьте `CHANGED=server`. Для одного образа сервера соберите `server/Dockerfile` напрямую. Для своего реестра задайте `IMAGE_PREFIX`. Скрипт печатает теги в stdout, журнал сборки в stderr.
 
+### Windows
+
+Нужны Git for Windows и Docker Desktop в режиме Linux. Скрипты запускают те же рецепты через Git Bash. Они принимают переменные окружения, в том числе `ONEC_LOGIN` и `ONEC_PASSWORD`.
+
+```powershell
+.\build.cmd tools
+.\scripts\build.ps1 platform 8.3.27.2490 -Distribution 'C:\1C distr\x64' -Languages 'ru,de,fr'
+.\build.cmd server32 8.3.27.2490 -Distribution "C:\1C distr\x86"
+.\scripts\build.ps1 edt 2025.2.6
+```
+
+Для `server32` укажите каталог с `setup-full-<версия>-i386.run`. При сборке `platform` через yard для 8.3.27 загружаются обе архитектуры. С локальным `DISTR` запустите `server32` отдельно.
+
 ### Как собрать свой набор
+
+`ONEC_LANGUAGES=all` выбирает языки из справки установщика. Чтобы ограничить набор, передайте коды компонентов через запятую. Английский встроен. Для дополнительных пакетов `test-utils` укажите имена через пробел. Те же значения принимают переменные репозитория в Actions.
+
+```bash
+ONEC_LANGUAGES=ru,de,fr TEST_UTILS_EXTRA_PACKAGES="tree rsync" bash scripts/build.sh platform 8.3.27.2490
+bash scripts/build.sh server32 8.3.27.2490
+```
+
 
 Для замены основы клиента, VNC и vanessa-runner передайте `BASE_IMAGE`. В этом примере из локального дистрибутива собирается клиент с noVNC и vanessa-runner.
 

@@ -3,6 +3,7 @@
 #   onec-download latest platform <линейка>    последняя сборка линейки: 8.3.27 -> 8.3.27.2342
 #   onec-download latest edt <линейка>         2026.1 -> 2026.1.3
 #   onec-download platform <версия> <каталог>  установщик setup-full-<версия>-x86_64.run
+#   onec-download server32 <версия> <каталог>  установщик setup-full-<версия>-i386.run
 #   onec-download edt <версия> <каталог>       распакованный офлайн-дистрибутив 1C:EDT для Linux
 # Учётная запись: ONEC_LOGIN и ONEC_PASSWORD или YARD_RELEASES_USER и YARD_RELEASES_PWD.
 # ONEC_PREVIEW=true разрешает скачивание ознакомительных версий платформы.
@@ -126,13 +127,19 @@ unpack() {
 }
 
 platform() {
-	local version=$1 dest=$2 archive extra=()
+	local version=$1 dest=$2 archive extra=() arch=x86_64 mask='server64_*'
+	local title='Технологическая платформа.+\(64-bit\) для Linux$'
+	if [[ ${3:-} == server32 ]]; then
+		arch=i386
+		mask='server32_*'
+		title='^Технологическая платформа [^(]+(\(32-bit\) )?для Linux$'
+	fi
 	if [ "${ONEC_PREVIEW:-}" = true ]; then extra+=(--get-beta-versions); fi
 	archive=$(download "$version" "$(platform_app "$version")" \
-		'Технологическая платформа.+\(64-bit\) для Linux$' 'server64_*' "${extra[@]}")
+		"$title" "$mask" "${extra[@]}")
 	unpack "$archive" "$dest"
-	find "$dest" -type f -name "setup-full-$version-x86_64.run" | grep . ||
-		die "В дистрибутиве $version нет setup-full-$version-x86_64.run"
+	find "$dest" -type f -name "setup-full-$version-$arch.run" | grep . ||
+		die "В дистрибутиве $version нет setup-full-$version-$arch.run"
 }
 
 edt() {
@@ -154,9 +161,9 @@ latest)
 	credentials
 	latest "${2:?вид: platform или edt}" "${3:?линейка}"
 	;;
-platform)
+platform | server32)
 	credentials
-	platform "${2:?версия}" "${3:?каталог}"
+	platform "${2:?версия}" "${3:?каталог}" "$1"
 	;;
 edt)
 	credentials

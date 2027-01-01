@@ -175,9 +175,19 @@ edt() {
 	local image=$1 version=$2
 	# До 2025.1 вместо номера версии печатается заготовка, строка Build есть всегда
 	expect "$image: 1cedtcli -version" "^${version//./\\.}|^Build: " "$image" -version
-	expect "$image: версии платформы" '8\.3\.27' "$image" -data /tmp/ws -timeout 600 -command platform-versions
+	local pattern='8\.3\.27'
+	if [[ $version == 2023.* ]]; then pattern='8\.3\.23'; fi
+	expect "$image: версии платформы" "$pattern" "$image" -data /tmp/ws -timeout 600 -command platform-versions
 	expect "$image: импорт и экспорт" 'ok$' -v "$root/tests/fixtures/empty-cf:/src:ro" --entrypoint /bin/sh "$image" -c '
-		1cedtcli -data /tmp/ws -timeout 900 -command import --configuration-files /src --project /tmp/p/Пустая || exit 1
+		src=/src
+		case "$EDT_VERSION" in
+			2023.*)
+				cp -r /src /tmp/empty
+				sed -i "s/Version8_3_27/Version8_3_23/g; s/version=\"2\.20\"/version=\"2.16\"/g" \
+					/tmp/empty/*.xml /tmp/empty/Languages/*.xml
+				src=/tmp/empty ;;
+		esac
+		1cedtcli -data /tmp/ws -timeout 900 -command import --configuration-files "$src" --project /tmp/p/Пустая || exit 1
 		1cedtcli -data /tmp/ws -timeout 900 -command export --project /tmp/p/Пустая --configuration-files /tmp/xml || exit 1
 		test -f /tmp/xml/Configuration.xml && echo ok'
 }
@@ -188,6 +198,15 @@ for image in "${images[@]}"; do
 	[ -n "$image" ] || continue
 	repo=${image%:*}
 	tag=${image##*:}
+	case ${repo##*/} in
+	server | server32 | platform | thin-client)
+		if [[ ${ONEC_LANGUAGES:-all} == all || ,${ONEC_LANGUAGES:-}, == *,de,* ]]; then
+			expect "$image: языковые ресурсы" 'de ok' --entrypoint bash "$image" -ec '
+				cd /opt/1cv8/current
+				compgen -G "*_de.res" >/dev/null
+				echo "de ok"'
+		fi ;;
+	esac
 	case ${repo##*/} in
 	onescript) onescript "$image" ;;
 	downloader) downloader "$image" ;;
@@ -239,7 +258,18 @@ for image in "${images[@]}"; do
 			echo "thin ok"' ;;
 	rac-gui)
 		expect "$image: окно монитора RAC" 'RAC GUI OK' --network none -e ONEC_NEST_VNC=0 "$image" --check ;;
-	test-utils)
+	oscript-utils | test-utils)
+		expect "$image: Packman, Deployka, Vanessa Automation и vanessa-runner" 'tools ok' --entrypoint bash "$image" -ec '
+			packman version | grep -Fx 0.8.0
+			deployka help > /tmp/usage
+			grep -q loadcfg /tmp/usage
+			test -s "$VANESSA_AUTOMATION"
+			vrunner --version
+			echo "tools ok"'
+		if [[ ${repo##*/} == oscript-utils ]]; then
+			expect "$image: git и yard" 'git ok' "$image" bash -ec 'gitsync --version; yard --version; echo "git ok"'
+			continue
+		fi
 		expect "$image: снимок экрана" 'screen ok' -e ONEC_NEST_VNC=0 "$image" bash -ec \
 			'nircmd savescreenshot /tmp/test.png && test -s /tmp/test.png && echo "screen ok"' ;;
 	sonar-scanner)
@@ -249,8 +279,16 @@ for image in "${images[@]}"; do
 		expect "$image: Coverage41C" 'Usage: Coverage41C' "$image" --help ;;
 	edt-vrunner)
 		expect "$image: EDT и vanessa-runner" '^3\.' --entrypoint sh "$image" -ec '1cedtcli -version && vrunner --version' ;;
+	edt-desktop)
+		serves "$image: рабочий стол EDT и Disable Editing" '^ready$' \
+			'grep -q "^org.mard.dt.editing.ui," "$EDT_HOME/configuration/org.eclipse.equinox.simpleconfigurator/bundles.info" && curl -fsS -o /dev/null http://127.0.0.1:6080/ && xwininfo -display :0 -root -tree | grep -q "1C:Enterprise Development Tools" && echo ready' --network none "$image" ;;
 	edt-mcp | edt-codepilot)
 		expect "$image: MCP initialize и tools/list" 'MCP tools: [1-9]' --network none "$image" --check ;;
+	server32)
+		expect "$image: 32-разрядный ragent" '^i386$' "$image" bash -ec '
+			test "$(od -An -t u1 -j4 -N1 /opt/1cv8/current/ragent | tr -d " ")" = 1
+			dpkg --print-architecture'
+		server "$image" "$tag" ;;
 	server) server "$image" "${tag%%-*}" ;;
 	platform) client "$image" "${tag%%-*}" ;;
 	client-vnc) client_vnc "$image" ;;

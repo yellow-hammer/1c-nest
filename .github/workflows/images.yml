@@ -23,6 +23,10 @@ on:
         description: 'Опубликовать в ghcr.io'
         type: boolean
         default: false
+      external:
+        description: 'Вместо GHCR опубликовать в приватный NEST_REGISTRY (только main с publish=true)'
+        type: boolean
+        default: false
       new_only:
         description: 'Только новые сборки: версии, которые уже опубликованы, пропустить'
         type: boolean
@@ -34,6 +38,7 @@ on:
     paths:
       - '.github/actions/load-downloader/**'
       - 'tests/stack.sh'
+      - 'tests/rac.py'
       - 'compose.yaml'
       - 'web/**'
       - 'rac-gui/**'
@@ -44,6 +49,7 @@ on:
       - 'jenkins/**'
       - 'edt-vrunner/**'
       - 'edt-mcp/**'
+      - 'edt-desktop/**'
       - 'coverage/**'
       - 'server/**'
       - 'client/**'
@@ -65,6 +71,7 @@ on:
       - 'tests/kind.sh'
       - '.github/actions/load-downloader/**'
       - 'tests/stack.sh'
+      - 'tests/rac.py'
       - 'compose.yaml'
       - 'web/**'
       - 'rac-gui/**'
@@ -75,6 +82,7 @@ on:
       - 'jenkins/**'
       - 'edt-vrunner/**'
       - 'edt-mcp/**'
+      - 'edt-desktop/**'
       - 'coverage/**'
       - 'server/**'
       - 'client/**'
@@ -92,6 +100,12 @@ on:
       - '.github/workflows/images.yml'
 
 permissions: {}
+
+env:
+  EXTERNAL: ${{ inputs.external }}
+  NEST_REGISTRY: ${{ vars.NEST_REGISTRY }}
+  ONEC_LANGUAGES: ${{ vars.ONEC_LANGUAGES }}
+  TEST_UTILS_EXTRA_PACKAGES: ${{ vars.TEST_UTILS_EXTRA_PACKAGES }}
 
 concurrency:
   group: images-${{ github.event_name == 'pull_request' && github.ref || github.ref != 'refs/heads/main' && github.run_id || 'publish' }}
@@ -191,7 +205,9 @@ jobs:
       - uses: ./.github/actions/load-downloader
 
       - name: Параметры образов
+        id: registry
         run: |
+          echo "host=${NEST_REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
           {
             echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}"
             echo "IMAGE_SOURCE=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
@@ -212,12 +228,20 @@ jobs:
         run: bash tests/smoke.sh "$RUNNER_TEMP/images"
 
       - name: Войти в ghcr.io
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && !inputs.external
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Войти во внешний реестр
+        if: env.PUBLISH == 'true' && inputs.external
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ steps.registry.outputs.host }}
+          username: ${{ secrets.NEST_REGISTRY_USER }}
+          password: ${{ secrets.NEST_REGISTRY_PASSWORD }}
 
       - name: Опубликовать
         if: env.PUBLISH == 'true'
@@ -234,7 +258,7 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.platform) }}
     env:
@@ -252,7 +276,9 @@ jobs:
       - uses: ./.github/actions/load-downloader
 
       - name: Параметры образов
+        id: registry
         run: |
+          echo "host=${NEST_REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
           {
             echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}"
             echo "IMAGE_SOURCE=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
@@ -295,6 +321,14 @@ jobs:
         if: startsWith(matrix.version, '8.3.27.') && contains(needs.plan.outputs.changed, 'all')
         run: ONEC_VERSION="$VERSION" bash tests/kind.sh
 
+      - name: Войти во внешний реестр
+        if: env.PUBLISH == 'true' && inputs.external
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ steps.registry.outputs.host }}
+          username: ${{ secrets.NEST_REGISTRY_USER }}
+          password: ${{ secrets.NEST_REGISTRY_PASSWORD }}
+
       - name: Опубликовать
         if: env.PUBLISH == 'true'
         run: bash scripts/publish.sh "$RUNNER_TEMP/images" "$VERSION" "$LINE"
@@ -324,7 +358,9 @@ jobs:
           persist-credentials: false
 
       - name: Параметры образов
+        id: registry
         run: |
+          echo "host=${NEST_REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
           {
             echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}"
             echo "IMAGE_SOURCE=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
@@ -352,12 +388,20 @@ jobs:
         run: bash tests/smoke.sh "$RUNNER_TEMP/images"
 
       - name: Войти в ghcr.io
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && !inputs.external
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Войти во внешний реестр
+        if: env.PUBLISH == 'true' && inputs.external
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ steps.registry.outputs.host }}
+          username: ${{ secrets.NEST_REGISTRY_USER }}
+          password: ${{ secrets.NEST_REGISTRY_PASSWORD }}
 
       - name: Опубликовать
         if: env.PUBLISH == 'true'

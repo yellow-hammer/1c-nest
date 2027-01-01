@@ -19,6 +19,11 @@ shopt -s inherit_errexit
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
+# shellcheck source=scripts/registry.sh
+source scripts/registry.sh
+# shellcheck source=scripts/compat.sh
+source scripts/compat.sh
+check_registry "$EVENT" "${REF:-}"
 
 last_published() {
 	local sha
@@ -42,15 +47,15 @@ affected() {
 			if [[ $EVENT == pull_request ]]; then cubes+=(helm); fi
 			;;
 		rac-gui/*) cubes+=(vnc) ;;
-		test-utils/*) cubes+=(vrunner) ;;
+		test-utils/*) cubes+=(vrunner ci) ;;
 		web/*) cubes+=(server) ;;
 		sonar-scanner/*) cubes+=(client) ;;
-		coverage/* | edt-vrunner/* | edt-mcp/*) cubes+=(edt) ;;
+		coverage/* | edt-vrunner/* | edt-mcp/* | edt-desktop/*) cubes+=(edt) ;;
 		postgres/* | executor/*) cubes+=(ci) ;;
 		jenkins/*) echo all; return ;;
 		server/* | client/* | vnc/* | ci/* | onescript/* | downloader/* | vrunner/* | edt/*) cubes+=("${file%%/*}") ;;
 		tests/fixtures/*) cubes+=(edt) ;;
-		scripts/* | tests/smoke.sh | tests/stack.sh | compose.yaml | versions.json | .github/workflows/images.yml | .github/actions/cache-onescript/* | .github/actions/load-downloader/*)
+		scripts/* | tests/smoke.sh | tests/stack.sh | tests/rac.py | compose.yaml | versions.json | .github/workflows/images.yml | .github/actions/cache-onescript/* | .github/actions/load-downloader/*)
 			echo all
 			return
 			;;
@@ -74,10 +79,12 @@ published() {
 	local -a names
 	prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
 	case $kind in
-	platform) names=(server web platform client-vnc thin-client rac-gui test-utils sonar-scanner jenkins:-vrunner vrunner vrunner:-vnc vrunner:-vrunner2 vrunner:-vrunner2-vnc) ;;
+	platform) names=(server web platform client-vnc thin-client rac-gui test-utils sonar-scanner jenkins:-vrunner vrunner vrunner:-vnc vrunner:-vrunner2 vrunner:-vrunner2-vnc)
+		if [[ $version == 8.3.27.* ]]; then names+=(server32); fi
+		;;
 	edt)
-		names=(edt edt-vrunner coverage jenkins:-edt)
-		if [[ $version == 2026.1.* ]]; then names+=(edt-mcp edt-codepilot); fi
+		names=(edt edt-vrunner edt-desktop coverage jenkins:-edt)
+		if has_mcp "$version"; then names+=(edt-mcp edt-codepilot); fi
 		;;
 	esac
 	for name in "${names[@]}"; do
@@ -174,9 +181,9 @@ workflow_dispatch)
 		edt=-
 	else
 		if has helm; then changed=all; fi
-		has ci onescript downloader && tools=true
+		has ci onescript downloader vrunner && tools=true
 		has server client vnc onescript vrunner || platform=-
-		has edt onescript || edt=-
+		has edt onescript vnc client || edt=-
 	fi
 	;;
 esac

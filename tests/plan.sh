@@ -60,6 +60,14 @@ grep -Fx 'platform=[{"version":"8.3.27.15","line":"8.3.27"}]' "$GITHUB_OUTPUT"
 grep -Fx 'publish=false' "$GITHUB_OUTPUT"
 rm "$temp/git"
 
+EXTERNAL=true NEST_REGISTRY=registry.example.org:5000/org/nest plan
+grep -Fx 'publish=true' "$GITHUB_OUTPUT"
+for invalid in '' 'registry' 'https://registry.example.org/repo' 'registry.example.org/../x'; do
+	if EXTERNAL=true NEST_REGISTRY="$invalid" plan; then exit 1; fi
+done
+if EXTERNAL=true NEST_REGISTRY=localhost:5000/team NEW_ONLY=true plan; then exit 1; fi
+if EXTERNAL=true NEST_REGISTRY=localhost:5000/team EVENT=pull_request plan; then exit 1; fi
+
 export IMAGE_PREFIX=local DISTR="$temp"
 CHANGED=vnc bash scripts/build.sh platform 8.3.27.15 >"$temp/tags"
 diff -u - "$temp/tags" <<'TAGS'
@@ -78,19 +86,25 @@ CHANGED=all bash scripts/build.sh platform 8.3.27.15 >"$temp/all"
 [ "$(wc -l <"$temp/all")" -eq 13 ]
 grep -Fx local/jenkins:8.3.27.15-vrunner "$temp/all"
 grep -Fx local/web:8.3.27.15 "$temp/all"
-for release in 2024.2.6 2025.2.6 2026.1.3; do
+bash scripts/build.sh server32 8.3.27.15 | grep -Fx local/server32:8.3.27.15
+if bash scripts/build.sh server32 8.5.1.15; then exit 1; fi
+MISSING=ghcr.io/org/1c-nest/server32:8.3.27 NEW_ONLY=true plan
+grep -F '"line":"8.3.27"' "$GITHUB_OUTPUT"
+for release in 2023.3.6 2024.2.6 2025.2.2 2025.2.3 2025.2.6 2026.1.3; do
 	bash scripts/build.sh edt "$release" >"$temp/edt"
 	grep -Fx "local/jenkins:$release-edt" "$temp/edt"
 	grep -Fx "local/coverage:$release" "$temp/edt"
-	if [[ $release == 2026.1.* ]]; then
+	grep -Fx "local/edt-desktop:$release" "$temp/edt"
+	if [[ $release == 2026.1.* || $release == 2025.2.[36] ]]; then
 		grep -Fx "local/edt-codepilot:$release" "$temp/edt"
 		grep -Fx "local/edt-mcp:$release" "$temp/edt"
 	else
-		[ "$(wc -l <"$temp/edt")" -eq 4 ]
+		[ "$(wc -l <"$temp/edt")" -eq 5 ]
 	fi
 done
 PUSH_LOG="$temp/reuse" EXECUTOR_DISTR="$temp" bash scripts/build.sh tools >"$temp/tools"
 grep -Fx "tag test local/downloader:latest" "$temp/reuse"
+grep -Fx local/oscript-utils:2.2.1 "$temp/tools"
 grep -Fx local/executor:3.0.2.2 "$temp/tools"
 grep -Fx local/postgres:17.11 "$temp/tools"
 MISSING=ghcr.io/org/1c-nest/web:8.3.27 NEW_ONLY=true plan

@@ -11,16 +11,18 @@
 ARG DOWNLOADER_IMAGE=ghcr.io/yellow-hammer/1c-nest/downloader:latest
 ARG BASE_IMAGE=ubuntu:22.04
 
-FROM ${DOWNLOADER_IMAGE} AS distr
+FROM --platform=$BUILDPLATFORM ${DOWNLOADER_IMAGE} AS distr
+ARG DIST_KIND=platform
 ARG ONEC_VERSION
 ARG ONEC_PREVIEW=false
 RUN --mount=type=secret,id=ONEC_LOGIN,env=ONEC_LOGIN,required=true \
     --mount=type=secret,id=ONEC_PASSWORD,env=ONEC_PASSWORD,required=true \
-    onec-download platform "${ONEC_VERSION:?}" /distr
+    onec-download "$DIST_KIND" "${ONEC_VERSION:?}" /distr
 
 FROM ${BASE_IMAGE} AS install
 ARG ONEC_VERSION
 ARG CLIENT=full
+ARG ONEC_LANGUAGES=all
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 RUN --mount=type=bind,source=deps.sh,target=/tmp/deps.sh \
     bash /tmp/deps.sh install "${ONEC_VERSION:?}"
@@ -31,9 +33,18 @@ if [ -z "$installer" ]; then
 	exit 1
 fi
 install -m 0755 "$installer" /tmp/setup-full.run
+# Состав зависит от версии. Английский встроен, ws — компонент веб-сервера.
+available=$({ /tmp/setup-full.run --help 2>&1 || true; } | grep -E '(langs,|,langs|,ru,|,de,|,client_thin,|,server_admin,)' | tr ', ' '\n' | grep -Ex '[a-z]{2}(_[A-Z]{2})?' | grep -Ev '^(ws|en)$' | sort -u | paste -sd, -)
+languages=$ONEC_LANGUAGES
+if [[ $languages == all ]]; then languages=$available; fi
+[[ $languages =~ ^[a-z]{2}(_[A-Z]{2})?(,[a-z]{2}(_[A-Z]{2})?)*$ ]] || exit 2
+for lang in ${languages//,/ }; do
+	[[ ,$available, == *",$lang,"* ]] || { echo "Язык $lang недоступен. Есть $available" >&2; exit 2; }
+done
+echo "Языки платформы: $languages"
 case $CLIENT in
-	full) /tmp/setup-full.run --mode unattended --enable-components server,client_full,ru ;;
-	thin) /tmp/setup-full.run --mode unattended --enable-components client_thin,ru \
+	full) /tmp/setup-full.run --mode unattended --enable-components "server,client_full,$languages" ;;
+	thin) /tmp/setup-full.run --mode unattended --enable-components "client_thin,$languages" \
 		--disable-components client_full,server,ws,config_storage_server ;;
 	*) exit 2 ;;
 esac

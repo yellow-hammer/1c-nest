@@ -16,6 +16,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 if command -v cygpath >/dev/null; then
 	root=$(cygpath -m "$root")
 fi
+# shellcheck source=scripts/compat.sh
+source "$root/scripts/compat.sh"
 prefix=${IMAGE_PREFIX:-1c-nest}
 changed=" ${CHANGED:-all} "
 onescript=2.2.1
@@ -70,7 +72,7 @@ distr=()
 distr_args() {
 	[ ${#distr[@]} -eq 0 ] || return 0
 	if [ -n "${DISTR:-}" ]; then
-		distr=(--build-context "distr=$DISTR")
+		distr=(--build-context "distr=$DISTR" --build-arg "ONEC_LANGUAGES=${ONEC_LANGUAGES:-all}")
 		return 0
 	fi
 	if [ -z "${ONEC_LOGIN:-}" ] || [ -z "${ONEC_PASSWORD:-}" ]; then
@@ -82,7 +84,7 @@ distr_args() {
 		stage 1c-nest-build/downloader --build-arg BASE_IMAGE=1c-nest-build/onescript "$root/downloader"
 		DOWNLOADER_IMAGE=1c-nest-build/downloader
 	fi
-	distr=(--build-arg "DOWNLOADER_IMAGE=$DOWNLOADER_IMAGE" --secret id=ONEC_LOGIN --secret id=ONEC_PASSWORD)
+	distr=(--build-arg "ONEC_LANGUAGES=${ONEC_LANGUAGES:-all}" --build-arg "DOWNLOADER_IMAGE=$DOWNLOADER_IMAGE" --secret id=ONEC_LOGIN --secret id=ONEC_PASSWORD)
 	if [ "${ONEC_PREVIEW:-}" = true ]; then
 		distr+=(--build-arg ONEC_PREVIEW=true)
 	fi
@@ -110,6 +112,8 @@ tools() {
 		build "$prefix/downloader:latest" --build-arg BASE_IMAGE="$prefix/onescript:$onescript" "$root/downloader"
 	fi
 	build "$prefix/ci:$onescript" --build-arg BASE_IMAGE="$prefix/downloader:latest" "$root/ci"
+	stage 1c-nest-build/ci-runner --build-arg BASE_IMAGE="$prefix/ci:$onescript" "$root/vrunner"
+	build "$prefix/oscript-utils:$onescript" --target tools --build-arg BASE_IMAGE=1c-nest-build/ci-runner "$root/test-utils"
 	build "$prefix/jenkins:$onescript" --build-arg BASE_IMAGE="$prefix/ci:$onescript" "$root/jenkins"
 	build "$prefix/postgres:17.11" "$root/postgres"
 	if [[ -n ${DEV1C_EXECUTOR_API_KEY:-} || -n ${EXECUTOR_DISTR:-} ]]; then
@@ -132,6 +136,14 @@ vrunners() {
 		--build-arg VRUNNER_VERSION="$vrunner_legacy" "$root/vrunner"
 }
 
+server32() {
+	local version=$1
+	[[ $version =~ ^8\.3\.[0-9]+\.[0-9]+$ ]] || { echo "Для server32 укажите сборку 8.3" >&2; exit 1; }
+	distr_args
+	build "$prefix/server32:$version" --platform linux/386 --build-arg DIST_KIND=server32 \
+		--build-arg BASE_IMAGE=debian:bookworm-slim "${distr[@]}" --build-arg ONEC_VERSION="$version" "$root/server"
+}
+
 platform() {
 	local version=$1
 	local server="$prefix/server:$version" client="$prefix/platform:$version" vnc="$prefix/client-vnc:$version"
@@ -143,6 +155,7 @@ platform() {
 	if changed server; then
 		distr_args
 		build "$server" "${distr[@]}" --build-arg ONEC_VERSION="$version" "$root/server"
+		if [[ $version == 8.3.27.* && -z ${DISTR:-} ]]; then server32 "$version"; fi
 		build "$prefix/web:$version" --build-arg BASE_IMAGE="$server" "$root/web"
 	fi
 	if changed client || { { changed vnc || [ $runner = 1 ]; } && ! available "$client"; }; then
@@ -164,7 +177,8 @@ platform() {
 	fi
 	if [ $new_vnc = 1 ] || [ $runner = 1 ]; then
 		vrunners "$version" "$vnc" -vnc
-		build "$prefix/test-utils:$version" --build-arg BASE_IMAGE="$prefix/vrunner:$version-vnc" "$root/test-utils"
+		build "$prefix/test-utils:$version" --build-arg BASE_IMAGE="$prefix/vrunner:$version-vnc" \
+			--build-arg "TEST_UTILS_EXTRA_PACKAGES=${TEST_UTILS_EXTRA_PACKAGES:-}" "$root/test-utils"
 	fi
 }
 
@@ -177,7 +191,10 @@ edt() {
 	build "$prefix/coverage:$version" --build-arg EDT_IMAGE="$prefix/edt:$version" "$root/coverage"
 	build "$prefix/jenkins:$version-edt" --build-arg BASE_IMAGE="$prefix/edt-vrunner:$version" \
 		--build-arg COVERAGE_IMAGE="$prefix/coverage:$version" --target with-coverage "$root/jenkins"
-	if [[ $version == 2026.1.* ]]; then
+	stage "1c-nest-build/edt-vnc:$version" --build-arg BASE_IMAGE="$prefix/edt:$version" "$root/vnc"
+	build "$prefix/edt-desktop:$version" --build-arg BASE_IMAGE="1c-nest-build/edt-vnc:$version" \
+		--build-context "display=$root/client/rootfs" "$root/edt-desktop"
+	if has_mcp "$version"; then
 		build "$prefix/edt-mcp:$version" --build-arg BASE_IMAGE="$prefix/edt:$version" "$root/edt-mcp"
 		build "$prefix/edt-codepilot:$version" --build-arg BASE_IMAGE="$prefix/edt:$version" --build-arg PLUGIN=codepilot "$root/edt-mcp"
 	fi
@@ -187,10 +204,11 @@ case ${1:-} in
 tools) tools ;;
 executor) executor executor "${2:-3.0.2.2}" ;;
 elementscript) executor elementscript "${2:-10.0.4}" ;;
+server32) server32 "${2:?версия}" ;;
 platform) platform "${2:?версия}" ;;
 edt) edt "${2:?версия}" ;;
 *)
-	echo 'Использование: build.sh tools | platform <версия> | edt <версия> | executor | elementscript' >&2
+	echo 'Использование: build.sh tools | platform <версия> | server32 <версия> | edt <версия> | executor | elementscript' >&2
 	exit 1
 	;;
 esac

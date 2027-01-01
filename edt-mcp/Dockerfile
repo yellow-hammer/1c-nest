@@ -9,10 +9,12 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
  && chown edt /workspace
 RUN --mount=type=bind,source=plugins.lock,target=/tmp/plugins.lock <<'EOF'
 set -eu
+key=$MCP_PLUGIN
+case "$key:$EDT_VERSION" in ditrix:2025.2.*) key=ditrix-2025 ;; esac
 read -r name sha url feature <<LOCK
-$(grep "^$MCP_PLUGIN " /tmp/plugins.lock)
+$(grep "^$key " /tmp/plugins.lock)
 LOCK
-test "$name" = "$MCP_PLUGIN"
+test "$name" = "$key"
 curl -fsSL --retry 4 -o /tmp/update.zip "$url"
 echo "$sha  /tmp/update.zip" | sha256sum -c -
 unzip -q /tmp/update.zip -d /tmp/update
