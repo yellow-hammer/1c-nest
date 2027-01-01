@@ -109,7 +109,7 @@ grep -Fx local/gitsync:8.3.27.15 "$temp/all"
 grep -Fx local/jenkins:8.3.27.15-vrunner-s6 "$temp/all"
 grep -Fx local/jenkins:8.3.27.15-vrunner "$temp/all"
 grep -Fx local/web:8.3.27.15 "$temp/all"
-bash scripts/build.sh server32 8.3.27.15 | grep -Fx local/server32:8.3.27.15
+bash scripts/build.sh server32 8.3.27.15 | tee "$temp/server32.tags" | grep -Fx local/server32:8.3.27.15
 if bash scripts/build.sh server32 8.5.1.15; then exit 1; fi
 MISSING=ghcr.io/org/1c-nest/server32:8.3.27 NEW_ONLY=true plan
 grep -F '"line":"8.3.27"' "$GITHUB_OUTPUT"
@@ -135,12 +135,25 @@ done
 grep -Fx local/oscript-utils:2.2.1 "$temp/tools"
 grep -Fx local/executor:3.0.2.2 "$temp/tools"
 grep -Fx local/postgres:17.11 "$temp/tools"
+# Каждый пакет сборки должен попасть в каталог и реальный тест kind.
+cat "$temp"/{tools,all,server32.tags,edt} >"$temp/images"
+python3 -B scripts/nest.py list | cut -d: -f1 | sort >"$temp/catalog"
+cut -d/ -f2 "$temp/images" | cut -d: -f1 | sort -u | diff -u "$temp/catalog" -
+python3 -B tests/catalog.py select <"$temp/images" | cut -d' ' -f1 >"$temp/kind"
+grep -Fx edt-mcp "$temp/kind"
+echo mcp-http >>"$temp/kind" # второй контейнер в Pod EDT
+sort "$temp/kind" | diff -u "$temp/catalog" -
 MISSING=ghcr.io/org/1c-nest/web:8.3.27 NEW_ONLY=true plan
 grep -F '"line":"8.3.27"' "$GITHUB_OUTPUT"
 # Разрешён только свой реестр. До проверки приватности можно отправить
 # только пустой проверочный образ. При сбое GHCR публикация закрыта.
 export GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=push IMAGE_SOURCE=https://github.com/org/1c-nest
 export PUSH_LOG="$temp/push"
+echo ghcr.io/alice/1c-nest/ci:2.2.1 >"$temp/fork"
+GITHUB_REPOSITORY=Alice/1c-nest DOCKERHUB_NAMESPACE=alice bash scripts/publish.sh "$temp/fork"
+grep -Fx 'push -q ghcr.io/alice/1c-nest/ci:2.2.1' "$PUSH_LOG"
+if grep -F docker.io "$PUSH_LOG"; then exit 1; fi
+rm "$PUSH_LOG"
 cat > "$temp/curl" <<'STUB'
 #!/bin/bash
 echo "${STATUS:-403}"

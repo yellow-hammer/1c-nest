@@ -95,7 +95,9 @@ gh workflow run images.yml --ref main -f platform=8.3.27.2490 -f edt=- -f publis
 
 ### Docker Hub
 
-После проверок в `main` один и тот же образ можно публиковать с теми же тегами в GHCR и в `docker.io/<организация>/<образ>`. Для этого задайте переменные Actions `DOCKERHUB_NAMESPACE` (имя организации без слешей) и `DOCKERHUB_MODE`, а также секреты `DOCKERHUB_USERNAME` и `DOCKERHUB_TOKEN` с правами чтения и записи.
+По умолчанию Docker Hub выключен. Для форка адрес GHCR строится из владельца и имени самого форка. Чтобы включить зеркало, задайте в своём репозитории переменную Actions `DOCKERHUB_NAMESPACE` (имя пользователя или организации без слешей) и секреты `DOCKERHUB_USERNAME` и `DOCKERHUB_TOKEN` с правами чтения и записи.
+
+Для разового выпуска запустите workflow из `main` с `publish=true` и выберите `dockerhub=public` или `all`. Для постоянного зеркала задайте переменную `DOCKERHUB_MODE`. Значение `inherit` в ручном запуске использует эту переменную, `off` пропускает зеркало на один выпуск. PR, проверочные сборки без публикации и режим `external` в Docker Hub ничего не отправляют.
 
 | Режим | Что уходит в Docker Hub |
 |---|---|
@@ -152,10 +154,11 @@ ONEC_PREVIEW=true bash scripts/build.sh platform "$version"
 
 ## Проверить локально
 
-Нужны Bash, Docker с BuildKit, Git, jq, GNU Make и GNU coreutils. Для контроля плана и проверки дисплея учётная запись 1С не нужна.
+Нужны Bash, Docker с BuildKit, Git, jq, Python 3.9+, GNU Make и GNU coreutils. Для контроля плана и проверки дисплея учётная запись 1С не нужна.
 
 ```bash
 bash tests/plan.sh
+python3 -B tests/catalog.py | docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary
 bash tests/display/run.sh
 bash tests/helm.sh
 bash scripts/build.sh tools > /tmp/onec-tools.txt
@@ -165,3 +168,5 @@ kubectl kustomize deploy/kubernetes
 ```
 
 Для проверки платформы или EDT передайте в `tests/smoke.sh` файл с тегами, которые напечатал [скрипт сборки](scripts/build.sh). Для примеров сборки из своего дистрибутива см. [README](README.md#сборка).
+
+В полном прогоне Docker проверяет варианты всех версий. Временные кластеры kind проверяют по основному тегу каждого пакета из [каталога](deploy/README.md#отдельный-компонент). Используются группы инструментов, платформы 8.3.27 и EDT 2026.1. Для инструментов локальный запуск — `IMAGE_PREFIX=1c-nest bash tests/kind.sh tools /tmp/onec-tools.txt`. Понадобятся Linux, kind, kubectl и Helm.

@@ -43,7 +43,8 @@ affected() {
 	fi
 	while IFS= read -r file; do
 		case $file in
-		deploy/helm/* | tests/kind.sh)
+		tests/kind.sh | tests/catalog.py) echo all; return ;;
+		deploy/helm/*)
 			if [[ $EVENT == pull_request ]]; then cubes+=(helm); fi
 			;;
 		s6-overlay/*) echo all; return ;;

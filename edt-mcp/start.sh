@@ -1,16 +1,21 @@
 #!/bin/bash
-# Запускаем EDT без внешних интерфейсов. Даже старые плагины, слушающие 0.0.0.0, остаются изолированными.
+# Docker изолирует сеть целиком. В Pod допускаем только проверенные loopback-плагины.
 set -euo pipefail
-if [[ -n $(find /sys/class/net -mindepth 1 -maxdepth 1 ! -name lo -print -quit) ]]; then
+transport=${MCP_TRANSPORT:-stdio}
+if [[ $transport == pod ]]; then
+	if [[ ! -s /etc/onec-mcp-loopback || $(cat /etc/onec-mcp-loopback) != "$MCP_PLUGIN" || ! -s ${MCP_TOKEN_FILE:-} ]]; then
+		echo 'Для Pod нужны плагин с привязкой к loopback и MCP_TOKEN_FILE' >&2
+		exit 2
+	fi
+elif [[ -n $(find /sys/class/net -mindepth 1 -maxdepth 1 ! -name lo -print -quit) ]]; then
 	echo "Для MCP запустите контейнер с --network none" >&2
 	exit 2
 fi
 umask 077
-transport=${MCP_TRANSPORT:-stdio}
 case "$transport" in
 	stdio) ;;
-	unix) rm -f /run/mcp/edt.sock ;;
-	*) echo "MCP_TRANSPORT должен быть stdio или unix" >&2; exit 2 ;;
+	unix | pod) rm -f /run/mcp/edt.sock ;;
+	*) echo "MCP_TRANSPORT должен быть stdio, unix или pod" >&2; exit 2 ;;
 esac
 rm -f /tmp/bearer
 cp "$EDT_HOME/1cedt.ini" /tmp/plugin.ini
@@ -23,8 +28,8 @@ prefs=$ws/.metadata/.plugins/org.eclipse.core.runtime/.settings
 mkdir -p "$prefs"
 if [[ $MCP_PLUGIN == ditrix ]]; then
 	config=$prefs/com.ditrix.edt.mcp.server.prefs
-	if [[ ! -e $config ]]; then
-		printf '%s\n' eclipse.preferences.version=1 mcpServerAutoStart=true mcpServerPort=8765 >"$config"
+	if [[ $transport == pod || ! -e $config ]]; then
+		printf '%s\n' eclipse.preferences.version=1 mcpServerAutoStart=true mcpServerPort=8765 mcpAllowRemoteAccess=false >"$config"
 	fi
 else
 	file=${EDT_CODEPILOT_BEARERTOKEN_FILE:-${MCP_TOKEN_FILE:-}}
@@ -52,7 +57,7 @@ for _ in {1..180}; do
 	# У разных выпусков проверка /health может требовать токен. Проверяем
 	# готовность HTTP здесь, далее выполняем настоящий MCP initialize.
 	if curl --noproxy '*' -sS -m 2 http://127.0.0.1:8765/health >/dev/null 2>&1; then
-		if [[ $transport == unix ]]; then
+		if [[ $transport == unix || $transport == pod ]]; then
 			socat UNIX-LISTEN:/run/mcp/edt.sock,fork,mode=0600,unlink-early TCP:127.0.0.1:8765 &
 			proxy=$!
 			trap 'kill "$proxy" "$pid" 2>/dev/null || true; rm -f /run/mcp/edt.sock' EXIT

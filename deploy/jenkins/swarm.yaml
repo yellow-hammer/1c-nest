@@ -1,7 +1,7 @@
 version: "3.8"
 services:
   agent:
-    image: ghcr.io/yellow-hammer/1c-nest/jenkins:8.3.27-vrunner
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/jenkins:${JENKINS_TAG:-8.3.27-vrunner}
     command: ["swarm", "-labels", "onec linux", "-executors", "1"]
     environment:
       JENKINS_URL: ${JENKINS_URL}

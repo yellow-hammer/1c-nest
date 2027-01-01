@@ -2,6 +2,57 @@
 
 Примеры рассчитаны на Linux amd64, Docker Compose v2 или Kubernetes с динамической выдачей томов. Выполняйте команды из корня репозитория. При локальной сборке вместо GHCR укажите `IMAGE_PREFIX=1c-nest` и полную `ONEC_VERSION`, совпадающую с тегом собранных образов.
 
+## Отдельный компонент
+
+Для запуска из корня репозитория нужен Python 3.9+ без сторонних библиотек. Параметры запуска указывайте перед именем образа. Всё после имени передаётся программе внутри контейнера. Без аргументов инструменты показывают версию, справку или проверяют установку. Службы запускаются до остановки.
+
+```bash
+python3 scripts/nest.py list
+python3 scripts/nest.py docker ci yard --version
+python3 scripts/nest.py docker --tag 8.5.4-preview platform ibcmd --version
+python3 scripts/nest.py docker --workspace "$PWD" vrunner infobase init --ibcmd --ibconnection /F/workspace/ib
+python3 scripts/nest.py docker --secret ./private/vnc --port 6080 client-xfce
+```
+
+Для CI используйте те же команды после входа в реестр. Код завершения Docker передаётся задаче CI. Секреты передавайте через `--env ./private/ci.env` или `--secret <файл>`. Файл пароля должен читаться пользователем контейнера. Публикация порта ограничена адресом 127.0.0.1.
+
+```bash
+python3 scripts/nest.py kube --name check-ib vrunner infobase init --ibcmd --ibconnection /F/tmp/ib | kubectl create -f -
+kubectl wait --for=condition=complete --timeout=5m job/check-ib
+kubectl logs job/check-ib
+kubectl delete job/check-ib
+
+kubectl create secret generic vnc --from-file=password=./private/vnc
+python3 scripts/nest.py kube --secret vnc client-vnc | kubectl create -f -
+kubectl wait --for=condition=Ready --timeout=3m pod/client-vnc
+kubectl port-forward pod/client-vnc 6080:6080
+# После работы
+kubectl delete pod/client-vnc
+```
+
+| Параметр | Docker и CI | Kubernetes |
+|---|---|---|
+| `--prefix` или `IMAGE_PREFIX` | `ghcr.io/<владелец>/<репозиторий>` или `docker.io/<владелец>` | То же, включая второй контейнер MCP |
+| `--tag`, `--local` | Точный тег, запрет pull | Точный тег, образ уже загружен на узел |
+| `--workspace` | Каталог проекта | Имя PVC для `/workspace` |
+| `--env`, `--secret` | Файл окружения, отдельный файл пароля | Secret для `envFrom`, отдельный Secret с ключом `password` |
+| `--pull-secret` | Используется `docker login` | Имя секрета реестра, по умолчанию `ghcr`. Для открытых образов передайте `--pull-secret ''` |
+
+Команда `kube` выводит JSON. Для CLI это Job без повторного запуска, для службы — отдельный Pod с проверкой готовности. Временный Pod не создаёт Service или хранилище для базы. Для постоянного стенда используйте Helm ниже. Для `server32` нужна поддержка i386 ядром узла amd64. Локальный `elementscript` можно запустить с `--prefix 1c-nest --local elementscript` после собственной сборки. Его нет в списке публикуемых пакетов.
+
+### MCP в Kubernetes
+
+В Pod с `edt-mcp` или `edt-codepilot` автоматически добавляется `mcp-http`. Выбор `mcp-http` тоже запускает пару с DitriX. Прокси принимает Bearer-токен из Secret, обращается к EDT через Unix-сокет и слушает порт 8766. Внутренний порт 8765 привязан к loopback. Установите ограничения доступа к Pod в кластере и используйте туннель для удалённого подключения.
+
+```bash
+kubectl create secret generic mcp --from-file=password=./private/mcp-token
+python3 scripts/nest.py kube --secret mcp edt-codepilot | kubectl create -f -
+kubectl wait --for=condition=Ready --timeout=8m pod/edt-codepilot
+kubectl port-forward pod/edt-codepilot 8766:8766
+```
+
+Адрес клиента — `http://127.0.0.1:8766/mcp`. Для Docker команда `docker edt-mcp` в `nest.py` использует stdio и изоляцию сети, а `docker --secret ./private/mcp-token mcp-http` запускает [пару Compose](compose.mcp.yaml). Старый DitriX для EDT 2025.2 требует изоляции сети Docker. [Подготовка токена и настройка клиента](../TOOLS.md).
+
 ## Docker Compose
 
 ```bash

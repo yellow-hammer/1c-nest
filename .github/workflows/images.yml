@@ -23,6 +23,11 @@ on:
         description: 'Опубликовать в GHCR и, если настроен, в Docker Hub'
         type: boolean
         default: false
+      dockerhub:
+        description: 'Зеркало Docker Hub на один выпуск из main. inherit берёт DOCKERHUB_MODE, по умолчанию off'
+        type: choice
+        options: [inherit, 'off', public, all]
+        default: inherit
       external:
         description: 'Вместо GHCR опубликовать в приватный NEST_REGISTRY (только main с publish=true)'
         type: boolean
@@ -36,6 +41,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'tests/catalog.py'
+      - 'tests/kind.sh'
       - '.github/actions/load-downloader/**'
       - 'tests/stack.sh'
       - 'tests/mcp-http.*'
@@ -73,6 +80,7 @@ on:
       - '.github/workflows/images.yml'
   pull_request:
     paths:
+      - 'tests/catalog.py'
       - 'deploy/helm/**'
       - 'tests/kind.sh'
       - '.github/actions/load-downloader/**'
@@ -115,7 +123,10 @@ permissions: {}
 
 env:
   EXTERNAL: ${{ inputs.external }}
-  DOCKERHUB_MODE: ${{ github.ref == 'refs/heads/main' && !inputs.external && vars.DOCKERHUB_MODE || 'off' }}
+  DOCKERHUB_MODE: >-
+    ${{ github.ref == 'refs/heads/main' && !inputs.external &&
+        (github.event_name != 'workflow_dispatch' || inputs.publish) &&
+        (inputs.dockerhub != 'inherit' && inputs.dockerhub || vars.DOCKERHUB_MODE) || 'off' }}
   DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
   NEST_REGISTRY: ${{ vars.NEST_REGISTRY }}
   ONEC_LANGUAGES: ${{ vars.ONEC_LANGUAGES }}
@@ -249,6 +260,9 @@ jobs:
           ONEC_PASSWORD: ${{ secrets.ONEC_PASSWORD }}
         run: bash tests/smoke.sh "$RUNNER_TEMP/images"
 
+      - name: Проверить инструменты в Kubernetes
+        run: bash tests/kind.sh tools "$RUNNER_TEMP/images"
+
       - name: Войти в ghcr.io
         if: env.PUBLISH == 'true' && !inputs.external
         uses: docker/login-action@v4
@@ -352,7 +366,7 @@ jobs:
 
       - name: Установить и обновить стенд в Kubernetes
         if: startsWith(matrix.version, '8.3.27.') && contains(needs.plan.outputs.changed, 'all')
-        run: ONEC_VERSION="$VERSION" bash tests/kind.sh
+        run: ONEC_VERSION="$VERSION" bash tests/kind.sh platform "$RUNNER_TEMP/images"
 
       - name: Войти во внешний реестр
         if: env.PUBLISH == 'true' && inputs.external
@@ -434,6 +448,10 @@ jobs:
           if grep -q '/edt-mcp:' "$RUNNER_TEMP/images"; then
             bash tests/mcp-http.sh
           fi
+
+      - name: Проверить EDT и защищённый HTTP MCP в Kubernetes
+        if: startsWith(matrix.version, '2026.1.')
+        run: bash tests/kind.sh edt "$RUNNER_TEMP/images"
 
       - name: Войти в ghcr.io
         if: env.PUBLISH == 'true' && !inputs.external

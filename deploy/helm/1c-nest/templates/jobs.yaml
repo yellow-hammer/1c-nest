@@ -56,6 +56,8 @@ spec:
     - name: test
       image: "{{ .Values.registry }}/vrunner:{{ .Values.platform }}{{ .Values.test.runnerSuffix }}"
       {{- include "nest.container" . | nindent 6 }}
+      env:
+        - {name: ONEC_NEST_VNC, value: "0"}
       command: ["/bin/bash","-ec"]
       args:
         - |
@@ -65,7 +67,7 @@ spec:
           {{- if .Values.web.enabled }}
           curl -fsS http://{{ $name }}-web:8080/health
           {{- end }}
-          {{- if eq .Values.test.runnerSuffix "-vrunner2" }}
+          {{- if hasPrefix "-vrunner2" .Values.test.runnerSuffix }}
           vrunner init-dev --ibcmd --ibconnection /F/tmp/ib
           {{- else }}
           vrunner infobase init --ibcmd --ibconnection /F/tmp/ib

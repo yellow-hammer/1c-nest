@@ -42,6 +42,7 @@ jobs:
           docker compose -f compose.yaml -f deploy/compose.ras.yaml -f deploy/compose.config.yaml -f deploy/compose.xfce.yaml --profile '*' config --quiet
           docker compose -f deploy/compose.mcp.yaml config --quiet
           bash tests/helm.sh
+          python3 -B tests/catalog.py | docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary
           docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary < deploy/jenkins/pod.yaml
           kubectl kustomize deploy/kubernetes > "$RUNNER_TEMP/cluster.yaml"
           cat "$RUNNER_TEMP/cluster.yaml" <(echo '---') deploy/kubernetes/desktop.yaml <(echo '---') deploy/kubernetes/job.yaml |

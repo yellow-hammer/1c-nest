@@ -19,7 +19,7 @@ services:
       start_period: 6m
       retries: 5
   http:
-    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/mcp-http:1
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/mcp-http:${MCP_HTTP_TAG:-1}
     depends_on:
       edt: {condition: service_healthy}
     ports: ["127.0.0.1:${MCP_PORT:-8765}:8765"]

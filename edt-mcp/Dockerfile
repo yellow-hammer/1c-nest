@@ -15,6 +15,10 @@ read -r name version sha url feature <<LOCK
 $(grep "^$key " /tmp/plugins.lock)
 LOCK
 test "$name" = "$key"
+# У этих версий проверена привязка HTTP к loopback. Старый DitriX требует --network none.
+case "$key:$version" in
+    ditrix:2.18.1|codepilot:0.1.7.20260621-1006) echo "$key" >/etc/onec-mcp-loopback ;;
+esac
 case "$url" in */v"$version"/*) ;; *) exit 1 ;; esac
 curl -fsSL --retry 4 -o /tmp/update.zip "$url"
 echo "$sha  /tmp/update.zip" | sha256sum -c -
