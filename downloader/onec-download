@@ -38,6 +38,9 @@ edt_app() {
 }
 
 credentials() {
+	# Внутренний таймаут HTTP у yard по умолчанию 20 с. Общий timeout процесса
+	# не помогает при медленном ответе сервера с большим дистрибутивом.
+	export YARD_RELEASES_TIMEOUT=${YARD_RELEASES_TIMEOUT:-300}
 	export YARD_RELEASES_USER=${YARD_RELEASES_USER:-${ONEC_LOGIN:-}}
 	export YARD_RELEASES_PWD=${YARD_RELEASES_PWD:-${ONEC_PASSWORD:-}}
 	if [ -z "$YARD_RELEASES_USER" ] || [ -z "$YARD_RELEASES_PWD" ]; then
@@ -61,6 +64,14 @@ attempt() {
 		log "Попытка $try не удалась:"
 		if [[ $tool == yard ]]; then
 			tail -20 "$output" | sed -E 's#([a-z]+://)?[^[:space:]"<>]*1c\.ru[^[:space:]"<>]*#<ссылка>#g; s#[a-z]+://[^[:space:]"<>]+#<ссылка>#g' >&2
+		elif grep -qiE 'authentication failed|CAS login|redirected to CAS' "$output"; then
+			log 'OneGet не смог авторизоваться через CAS'
+		elif grep -qiE 'timeout|deadline exceeded' "$output"; then
+			log 'OneGet не дождался ответа сервера'
+		elif grep -qiE 'versionsTable|not found html tag|files <0>' "$output"; then
+			log 'OneGet не нашёл выпуск или файл в каталоге'
+		else
+			log 'OneGet не вернул целый архив с ожидаемым именем'
 		fi
 		[ "$try" = 3 ] || sleep $((try * 30))
 	done

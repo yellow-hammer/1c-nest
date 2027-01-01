@@ -6,6 +6,15 @@
 
 ARG BASE_IMAGE=ghcr.io/yellow-hammer/1c-nest/onescript:2.2.1
 
+# В релизе 0.6.3 старый вход на releases.1c.ru. Собираем вариант с поддержкой CAS.
+FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS oneget
+WORKDIR /src
+ADD --checksum=sha256:6b2a94e94044fe0835f37b0ef02c7bda46fc84b9ace8c8ae816a33bebe73ee81 \
+    https://codeload.github.com/Dumsik/oneget/tar.gz/59257524328aeaec219204b473633ea23989ff8d /tmp/oneget.tar.gz
+RUN tar -xzf /tmp/oneget.tar.gz --strip-components=1 \
+ && CGO_ENABLED=0 go build -mod=readonly -trimpath \
+      -ldflags="-s -w -X main.version=0.6.3-cas -X main.commit=59257524328aeaec219204b473633ea23989ff8d" -o /oneget .
+
 FROM ${BASE_IMAGE}
 ARG YARD_VERSION=1.14.0
 RUN apt-get update \
@@ -18,14 +27,10 @@ RUN for try in 1 2 3; do \
       sleep 30; \
     done \
  && yard --version
-ARG ONEGET_VERSION=0.6.3
-RUN curl --retry 4 -fsSL "https://github.com/firstBitMarksistskaya/oneget/releases/download/$ONEGET_VERSION/oneget_Linux_x86_64.tar.gz" -o /tmp/oneget.tar.gz \
- && echo '38e784c2bca05660040b5a0cc6e60fddc55ae6fa6eadc8f841af08eeb2755700  /tmp/oneget.tar.gz' | sha256sum -c - \
- && tar -xzf /tmp/oneget.tar.gz -C /usr/local/bin oneget \
- && rm /tmp/oneget.tar.gz \
- && oneget --version
+COPY --from=oneget /oneget /usr/local/bin/oneget
+RUN oneget --version
 COPY --chmod=0755 onec-download /usr/local/bin/onec-download
-LABEL org.opencontainers.image.title="yard ${YARD_VERSION}, OneGet ${ONEGET_VERSION}" \
+LABEL org.opencontainers.image.title="yard ${YARD_VERSION}, OneGet 0.6.3-cas" \
       org.opencontainers.image.version="${YARD_VERSION}"
 ENTRYPOINT ["onec-download"]
 CMD ["help"]

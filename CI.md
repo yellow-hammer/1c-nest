@@ -129,6 +129,8 @@ gh workflow run images.yml --ref main -f platform=8.5.4 -f edt=- -f preview=true
 
 Для локальной проверки передайте `ONEC_PREVIEW=true` в загрузчик и скрипт сборки. Точный номер, которого нет в каталоге, не заменяется другой сборкой. Если у вас сохранился дистрибутив, задайте `DISTR`, как в [руководстве по сборке](README.md#сборка).
 
+В `onec-download` на ответ HTTP от сервера 1С отводится 300 секунд (`YARD_RELEASES_TIMEOUT`), на одну попытку запуска загрузчика — 1800 секунд (`YARD_TIMEOUT`).
+
 ```bash
 version=$(docker run --rm -e ONEC_LOGIN -e ONEC_PASSWORD -e ONEC_PREVIEW=true \
   1c-nest/downloader latest platform 8.5.4)

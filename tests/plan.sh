@@ -207,6 +207,7 @@ grep -q "cache.zip: FAILED" "$temp/sha"
 # Каталог может содержать только ознакомительную версию запрошенной линейки.
 cat >"$temp/yard" <<'STUB'
 #!/bin/bash
+[[ $YARD_RELEASES_TIMEOUT == "${EXPECTED_HTTP_TIMEOUT:-300}" ]] || exit 1
 echo "$*" > "$YARD_LOG"
 cat >"${!#}" <<'LIST'
 [{"Версии":[{"Версия":"8.5.1.10","Бета":false},{"Версия":"8.5.1.9","Бета":false},
@@ -218,7 +219,9 @@ export ONEC_LOGIN=test ONEC_PASSWORD=test YARD_LOG="$temp/yard.log"
 latest() {
 	bash downloader/onec-download latest platform "$1"
 }
+unset YARD_RELEASES_TIMEOUT
 [ "$(latest 8.5.1)" = 8.5.1.10 ]
+[ "$(EXPECTED_HTTP_TIMEOUT=90 YARD_RELEASES_TIMEOUT=90 latest 8.5.1)" = 8.5.1.10 ]
 if latest 8.5.4 || grep -q -- --get-beta-versions "$YARD_LOG"; then exit 1; fi
 [ "$(ONEC_PREVIEW=true latest 8.5.4)" = 8.5.4.2145 ]
 grep -q -- --get-beta-versions "$YARD_LOG"

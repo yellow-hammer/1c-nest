@@ -70,7 +70,7 @@ onescript() {
 downloader() {
 	local image=$1
 	expect "$image: справка" 'onec-download latest' "$image" help
-	expect "$image: OneGet" 'oneget version 0\.6\.3' --entrypoint oneget "$image" --version
+	expect "$image: OneGet" 'oneget version 0\.6\.3-cas' --entrypoint oneget "$image" --version
 	if [ -n "${ONEC_LOGIN:-}" ] && [ -n "${ONEC_PASSWORD:-}" ]; then
 		expect "$image: последняя сборка 8.3.27" '^8\.3\.27\.[0-9]+$' -e ONEC_LOGIN -e ONEC_PASSWORD \
 			"$image" latest platform 8.3.27

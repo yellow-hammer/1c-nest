@@ -34,7 +34,7 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 | Образ | Назначение | Рецепт и основа |
 |---|---|---|
 | `onescript:2.2.1`, `onescript:1.9.4` | oscript и opm | [onescript](onescript/Dockerfile) поверх Ubuntu 22.04 или своего образа |
-| `downloader:latest` | yard 1.14.0, OneGet 0.6.3 и команда `onec-download` | [downloader](downloader/Dockerfile) поверх OneScript 2 |
+| `downloader:latest` | yard 1.14.0, OneGet с поддержкой CAS и команда `onec-download` | [downloader](downloader/Dockerfile) поверх OneScript 2 |
 | `ci:2.2.1` | OneScript, yard, gitsync 3.9.2, Git, SSH, jq, Python 3 | [ci](ci/Dockerfile) поверх загрузчика |
 | `server:8.3.27` | ragent, ras, rac, crserver, ibcmd, ibsrv, webinst и модули веб-сервера | [server](server/Dockerfile) без клиента |
 | `platform:8.3.27` | Конфигуратор, толстый и тонкий клиенты, ibcmd, ibsrv, сервер, Xvfb | [client](client/Dockerfile) |
@@ -123,7 +123,7 @@ make client-vnc sonar-scanner VERSION=8.3.27.2342 ONEC_DOWNLOADER=oneget
 make edt VERSION=2026.1.3
 ```
 
-Для загрузки из сети экспортируйте `ONEC_LOGIN` и `ONEC_PASSWORD` в окружение. По умолчанию работает yard. Для точных сборок платформы 8.3 (x64 и i386) и EDT можно выбрать [OneGet](https://github.com/firstBitMarksistskaya/oneget) через `ONEC_DOWNLOADER=oneget`. Каталог версий и платформа 8.5 используют yard. Каталог `DISTR` имеет приоритет над обоими загрузчиками.
+Для загрузки из сети экспортируйте `ONEC_LOGIN` и `ONEC_PASSWORD` в окружение. По умолчанию работает yard. Для точных сборок платформы 8.3 (x64 и i386) и EDT можно выбрать [OneGet с поддержкой CAS](https://github.com/Dumsik/oneget/commit/59257524328aeaec219204b473633ea23989ff8d) через `ONEC_DOWNLOADER=oneget`. Каталог версий и платформа 8.5 используют yard. Каталог `DISTR` имеет приоритет над обоими загрузчиками.
 
 Команды выполняются из корня репозитория в Bash. По умолчанию теги локальные, без префикса GHCR. В Git Bash на Windows для аргументов с путями контейнера используйте `export MSYS_NO_PATHCONV=1`.
 
