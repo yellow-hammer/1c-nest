@@ -85,6 +85,7 @@ services:
     environment:
       VNC_PASSWORD_FILE: /run/secrets/vnc
       RAS_ADDRESS: ${RAS_ADDRESS:-cluster:1545}
+      RAC_ALLOW_CHANGES: ${RAC_ALLOW_CHANGES:-0}
     secrets: [vnc]
     ports: ["127.0.0.1:${RAC_PORT:-6081}:6080"]
 

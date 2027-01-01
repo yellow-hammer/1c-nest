@@ -23,6 +23,8 @@ if ! "${stack[@]}" up -d --pull never --wait --wait-timeout 300; then
 	exit 1
 fi
 "${stack[@]}" run --rm --no-deps init | grep -F 'уже зарегистрирована'
+cluster=$("${stack[@]}" ps -q cluster)
+docker run --rm -i --network "container:$cluster" --entrypoint python3 "$IMAGE_PREFIX/rac-gui:$ONEC_VERSION" - <tests/rac.py
 tables=$("${stack[@]}" exec -T postgres psql -d demo -Atc "select count(*) from pg_tables where schemaname='public'")
 ((tables > 0))
 echo "В базе demo таблиц: $tables"

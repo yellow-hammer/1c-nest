@@ -28,6 +28,7 @@ desktop:
   enabled: false
   existingSecret: ""
   admin: false
+  allowChanges: false
   screen: 1440x900x24
 test:
   enabled: true

@@ -32,6 +32,7 @@ spec:
           env:
             - {name: HOME, value: /home/usr1cv8}
             - {name: RAS_ADDRESS, value: "{{ $name }}-cluster-0:1545"}
+            - {name: RAC_ALLOW_CHANGES, value: {{ ternary "1" "0" .Values.desktop.allowChanges | quote }}}
             - {name: VNC_PASSWORD_FILE, value: /run/secrets/password}
             - {name: ONEC_NEST_SCREEN, value: {{ .Values.desktop.screen | quote }}}
           readinessProbe:
