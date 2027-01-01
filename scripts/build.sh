@@ -41,10 +41,14 @@ trap cleanup EXIT
 
 # Образ, который публикуется
 build() {
-	local tag=$1 meta=()
+	local tag=$1 meta=() name=${1%:*} plugin
 	shift
 	if [[ ${tag##*:} =~ ^[0-9] ]]; then
 		meta=(--label "org.opencontainers.image.version=${tag##*:}")
+	fi
+	plugin=$(plugin_version "${name##*/}" "${tag##*:}")
+	if [[ -n $plugin ]]; then
+		meta+=(-t "${tag}_$plugin" --label "io.github.yellow-hammer.edt.plugin.version=$plugin")
 	fi
 	docker build "${labels[@]}" "${meta[@]}" -t "$tag" "$@" >&2
 	echo "$tag"
@@ -102,6 +106,13 @@ executor() {
 		"${args[@]}" "$root/executor"
 }
 
+jenkins() {
+	local tag=$1
+	shift
+	build "$prefix/jenkins:$tag" "$@" "$root/jenkins"
+	build "$prefix/jenkins:$tag-s6" --target swarm --build-arg BASE_IMAGE="$prefix/jenkins:$tag" "$root/s6-overlay"
+}
+
 tools() {
 	build "$prefix/onescript:$onescript" "$root/onescript"
 	build "$prefix/onescript:$onescript_legacy" --build-arg ONESCRIPT_VERSION="$onescript_legacy" "$root/onescript"
@@ -112,9 +123,15 @@ tools() {
 		build "$prefix/downloader:latest" --build-arg BASE_IMAGE="$prefix/onescript:$onescript" "$root/downloader"
 	fi
 	build "$prefix/ci:$onescript" --build-arg BASE_IMAGE="$prefix/downloader:latest" "$root/ci"
+	build "$prefix/gitsync:3.9.2" --build-arg BASE_IMAGE="$prefix/onescript:$onescript" --target gitsync "$root/ci"
+	for jdk in 17 21; do
+		build "$prefix/jdk:$jdk" --build-arg OPENJDK_VERSION="$jdk" "$root/jdk"
+	done
+	build "$prefix/s6-overlay:3.2.3.2" "$root/s6-overlay"
+	build "$prefix/mcp-http:1" "$root/mcp-http"
 	stage 1c-nest-build/ci-runner --build-arg BASE_IMAGE="$prefix/ci:$onescript" "$root/vrunner"
 	build "$prefix/oscript-utils:$onescript" --target tools --build-arg BASE_IMAGE=1c-nest-build/ci-runner "$root/test-utils"
-	build "$prefix/jenkins:$onescript" --build-arg BASE_IMAGE="$prefix/ci:$onescript" "$root/jenkins"
+	jenkins "$onescript" --build-arg BASE_IMAGE="$prefix/ci:$onescript"
 	build "$prefix/postgres:17.11" "$root/postgres"
 	if [[ -n ${DEV1C_EXECUTOR_API_KEY:-} || -n ${EXECUTOR_DISTR:-} ]]; then
 		executor executor "${EXECUTOR_VERSION:-3.0.2.2}"
@@ -168,12 +185,14 @@ platform() {
 	fi
 	if [ $new_client = 1 ] || changed vnc || { [ $runner = 1 ] && ! available "$vnc"; }; then
 		build "$vnc" --build-arg BASE_IMAGE="$client" "$root/vnc"
+		build "$prefix/client-xfce:$version" --build-arg BASE_IMAGE="$vnc" --target desktop "$root/s6-overlay"
 		build "$prefix/rac-gui:$version" --build-arg BASE_IMAGE="$vnc" "$root/rac-gui"
 		new_vnc=1
 	fi
 	if [ $new_client = 1 ] || [ $runner = 1 ]; then
 		vrunners "$version" "$client" ''
-		build "$prefix/jenkins:$version-vrunner" --build-arg BASE_IMAGE="$prefix/vrunner:$version" "$root/jenkins"
+		build "$prefix/gitsync:$version" --build-arg BASE_IMAGE="1c-nest-build/onescript:$version" --target gitsync "$root/ci"
+		jenkins "$version-vrunner" --build-arg BASE_IMAGE="$prefix/vrunner:$version"
 	fi
 	if [ $new_vnc = 1 ] || [ $runner = 1 ]; then
 		vrunners "$version" "$vnc" -vnc
@@ -189,8 +208,8 @@ edt() {
 	stage "1c-nest-build/edt-oscript:$version" --build-arg BASE_IMAGE="$prefix/edt:$version" "$root/onescript"
 	build "$prefix/edt-vrunner:$version" --build-arg BASE_IMAGE="1c-nest-build/edt-oscript:$version" "$root/edt-vrunner"
 	build "$prefix/coverage:$version" --build-arg EDT_IMAGE="$prefix/edt:$version" "$root/coverage"
-	build "$prefix/jenkins:$version-edt" --build-arg BASE_IMAGE="$prefix/edt-vrunner:$version" \
-		--build-arg COVERAGE_IMAGE="$prefix/coverage:$version" --target with-coverage "$root/jenkins"
+	jenkins "$version-edt" --build-arg BASE_IMAGE="$prefix/edt-vrunner:$version" \
+		--build-arg COVERAGE_IMAGE="$prefix/coverage:$version" --target with-coverage
 	stage "1c-nest-build/edt-vnc:$version" --build-arg BASE_IMAGE="$prefix/edt:$version" "$root/vnc"
 	build "$prefix/edt-desktop:$version" --build-arg BASE_IMAGE="1c-nest-build/edt-vnc:$version" \
 		--build-context "display=$root/client/rootfs" "$root/edt-desktop"

@@ -45,6 +45,11 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 
 | Образ | Когда нужен |
 |---|---|
+| [jdk:17 и jdk:21](jdk/Dockerfile) | OpenJDK с компилятором и русской локалью для сборочных агентов |
+| [gitsync:3.9.2 и gitsync:8.3.27](ci/Dockerfile) | Отдельная команда синхронизации, с платформой по тегу 1С |
+| [s6-overlay:3.2.3.2](s6-overlay/Dockerfile) | Базовый образ с s6 для собственных служб |
+| [client-xfce:8.3.27](deploy/compose.xfce.yaml) | XFCE, клиент 1С, VNC и noVNC с перезапуском служб через s6 |
+| [mcp-http:1](deploy/compose.mcp.yaml) | Вход по HTTP для EDT-MCP и CodePilot1C с обязательным Bearer-токеном |
 | [server32:8.3.27](server/Dockerfile) | 32-битный кластер, RAS и хранилище. Нужна поддержка `linux/386`. Для `ibcmd` и `ibsrv` используйте `server` той же версии |
 | [oscript-utils:2.2.1](test-utils/Dockerfile) | OneScript, yard, gitsync, vanessa-runner, ADD, Packman, Deployka и Vanessa Automation без платформы |
 | [postgres:17.11](postgres/Dockerfile) | PostgreSQL для 1С из пакетов Postgres Professional, UTF-8, русский и английский языки |
@@ -57,8 +62,8 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 | [edt-desktop:2026.1](edt-desktop/Dockerfile) | Графическая EDT с плагином Disable Editing, VNC и noVNC |
 | [edt-vrunner:2026.1](edt-vrunner/Dockerfile) | EDT CLI, OneScript 2 и vanessa-runner 3 |
 | [coverage:2026.1](coverage/Dockerfile) | Coverage41C 2.8.0, Java 21, отладочные библиотеки EDT |
-| [edt-mcp:2026.1](edt-mcp/Dockerfile), [edt-codepilot:2026.1](edt-mcp/plugins.lock) | Два раздельных MCP-сервера для EDT 2025.2 (с 2025.2.3) и 2026.1. Подключение по stdio без сетевых портов |
-| [jenkins](jenkins/Dockerfile) | Входящий агент для Kubernetes и Swarm-клиент. Теги `2.2.1`, `8.3.27-vrunner`, `2026.1-edt` |
+| [edt-mcp:2026.1](edt-mcp/Dockerfile), [edt-codepilot:2026.1](edt-mcp/plugins.lock) | Два раздельных MCP-сервера для EDT 2025.2 (с 2025.2.3) и 2026.1. Подключение по stdio или через [HTTP](TOOLS.md#http-для-mcp) |
+| [jenkins](jenkins/Dockerfile) | Входящий агент для Kubernetes и Swarm-клиент. Теги `2.2.1`, `8.3.27-vrunner`, `2026.1-edt` и их варианты с суффиксом `-s6` для Swarm |
 
 В [примерах запуска](TOOLS.md) показаны анализ кода, отладка, MCP и Jenkins. Для кластера, сервера хранилища, PostgreSQL, Apache и рабочего стола доступен [Helm-чарт](deploy/helm/1c-nest).
 

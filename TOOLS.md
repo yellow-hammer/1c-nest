@@ -88,6 +88,48 @@ docker run --rm --network none "$repo/edt-mcp:2026.1" --check
 docker run --rm --network none "$repo/edt-codepilot:2026.1" --check
 ```
 
+### HTTP для MCP
+
+[Стенд Compose](deploy/compose.mcp.yaml) запускает EDT без сетевых интерфейсов, кроме loopback. Сервис `mcp-http` принимает запросы на `http://127.0.0.1:8765/mcp` и передаёт их через Unix-сокет. Поддерживаются клиенты MCP без заголовка `Origin`. Для удалённого доступа используйте защищённый туннель или TLS на входе.
+
+Выполните из корня проекта. Ключ хранится в закрытом каталоге. Внутри контейнеров файл читает UID 10001.
+
+```bash
+install -d -m 700 private
+if [ ! -e private/mcp-token ]; then
+  openssl rand -hex 32 >private/mcp-token
+  chmod 0444 private/mcp-token
+fi
+docker compose -f deploy/compose.mcp.yaml up -d --wait
+```
+
+Передайте содержимое `private/mcp-token` клиенту в заголовке `Authorization: Bearer <токен>` без перевода строки. Без токена или с неверным токеном сервер отвечает HTTP 401. После замены секрета пересоздайте оба контейнера. Переменная `MCP_TOKEN_FILE` принимает абсолютный путь к другому файлу.
+
+Для второго экземпляра с CodePilot используйте отдельное имя проекта, порт и том данных.
+
+```bash
+MCP_IMAGE=edt-codepilot EDT_TAG=2026.1.3_0.1.7.20260621-1006 MCP_PORT=8766 \
+  docker compose -p nest-codepilot -f deploy/compose.mcp.yaml up -d --wait
+```
+
+- `MCP_WORKSPACE` задаёт путь к каталогу проекта или остаётся по умолчанию именованным томом. Каталог должен быть доступен UID 10001 на запись.
+- `EDT_JAVA_XMX=4g` ограничивает кучу JVM. Изменять её можно и в режиме stdio.
+- При запуске без Compose для CodePilot можно указать `EDT_CODEPILOT_BEARERTOKEN_FILE` или `EDT_CODEPILOT_BEARERTOKEN`. Для HTTP задайте один токен в обоих контейнерах. Значение из файла имеет приоритет. Допустимы от 20 символов из букв ASCII, цифр и `._~+/=-`. Для stdio CodePilot генерирует случайный токен, если секрет не задан. В журналы токен не выводится.
+
+### Версии плагинов
+
+К тегу EDT можно добавить версию плагина через `_`, например `edt-mcp:2025.2.6_1.24.5`, `edt-mcp:2026.1.3_2.18.1`, `edt-desktop:2026.1.3_0.6.1`. Для короткого тега действует та же схема. Версии и SHA-256 зафиксированы для [MCP](edt-mcp/plugins.lock) и [Disable Editing](edt-desktop/plugins.lock).
+
+## Отдельные инструменты
+
+```bash
+docker run --rm "$repo/gitsync:3.9.2" --version
+docker run --rm -v "$PWD:/workspace" "$repo/gitsync:8.3.27" --help
+docker run --rm -v "$PWD:/workspace" "$repo/jdk:21" javac -version
+```
+
+Тег gitsync по версии платформы включает Конфигуратор, OneScript и Xvfb. Для операций с хранилищем подготовьте лицензию и подключите рабочую копию Git. У образов JDK 17 и 21 настроены `JAVA_HOME` и `PATH`.
+
 ## Jenkins
 
 | Тег | Состав |
@@ -95,6 +137,8 @@ docker run --rm --network none "$repo/edt-codepilot:2026.1" --check
 | `jenkins:2.2.1` | OneScript, yard, gitsync, Git LFS |
 | `jenkins:8.3.27-vrunner` | Платформа, Xvfb и vanessa-runner |
 | `jenkins:2026.1-edt` | EDT, vanessa-runner, Coverage41C и библиотеки отладчика |
+
+Для автоматического перезапуска клиента Swarm добавьте к любому из трёх тегов `-s6`. Например, `jenkins:8.3.27-vrunner-s6` запускает `/init` от root, служба с помощью `s6-setuidgid` запускает Java от UID 10001. Передайте `JENKINS_URL`, `JENKINS_USER` и файл `JENKINS_SECRET_FILE`. Агенты без этого суффикса сохраняют прежний запуск.
 
 В Kubernetes используйте [шаблон Pod](deploy/jenkins/pod.yaml) с контейнером `jnlp`. Входящему агенту нужны `JENKINS_URL`, `JENKINS_AGENT_NAME` и `JENKINS_SECRET` либо файл `JENKINS_SECRET_FILE`. Запуск с WebSocket выполняет команда `inbound -webSocket`.
 

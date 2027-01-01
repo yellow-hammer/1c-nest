@@ -6,6 +6,8 @@
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/compat.sh
+source "$root/scripts/compat.sh"
 list=${1:?файл со списком образов}
 failed=0
 runs=0
@@ -212,7 +214,48 @@ for image in "${images[@]}"; do
 				echo "de ok"'
 		fi ;;
 	esac
+	plugin=$(plugin_version "${repo##*/}" "$tag") || exit 1
+	if [[ -n $plugin ]]; then
+		if [[ $(docker image inspect -f '{{.Id}}' "$image") == "$(docker image inspect -f '{{.Id}}' "${image}_$plugin")" ]] &&
+			[[ $(docker image inspect -f '{{index .Config.Labels "io.github.yellow-hammer.edt.plugin.version"}}' "$image") == "$plugin" ]]; then
+			pass "$image: тег плагина $plugin"
+		else
+			fail "$image: не совпадает тег плагина $plugin"
+		fi
+	fi
 	case ${repo##*/} in
+	jdk)
+		expect "$image: javac и java" "^JDK $tag$" "$image" bash -ec '
+			cd /tmp
+			echo "class Hello { public static void main(String[] args) { System.out.println(\"JDK \" + Runtime.version().feature()); } }" >Hello.java
+			"$JAVA_HOME/bin/javac" Hello.java
+			java Hello' ;;
+	gitsync)
+		expect "$image: gitsync" '3\.9\.2' "$image" --version
+		if [[ $tag == 8.* ]]; then
+			expect "$image: git и Конфигуратор" '^ok$' --entrypoint bash "$image" -ec '
+				git --version
+				test -x /opt/1cv8/current/1cv8
+				echo ok'
+		fi ;;
+	s6-overlay)
+		expect "$image: s6 запустил команду" '^s6 ok$' "$image" sh -ec '
+			test -x /command/s6-svstat
+			echo "s6 ok"' ;;
+	client-xfce)
+		serves "$image: XFCE, noVNC и перезапуск x11vnc через s6" '^desktop ok$' \
+			'if [ ! -s /tmp/vnc.pid ]; then
+				pgrep -u usr1cv8 -x x11vnc >/tmp/vnc.pid && pkill -9 -u usr1cv8 -x x11vnc
+				false
+			else
+				pgrep -u usr1cv8 -x xfwm4 && pgrep -u usr1cv8 -x xfce4-panel &&
+				pgrep -u usr1cv8 -x x11vnc && ! kill -0 "$(cat /tmp/vnc.pid)" 2>/dev/null &&
+				curl -fsS -o /dev/null http://127.0.0.1:6080/vnc.html && echo "desktop ok"
+			fi' --network none -e "VNC_PASSWORD=$(openssl rand -hex 4)" "$image" ;;
+	mcp-http)
+		serves "$image: без токена HTTP 401" '^protected$' \
+			'wget -S -O /dev/null http://127.0.0.1:8765/mcp 2>&1 | grep "401 Unauthorized" && echo protected' \
+			--network none -e "EDT_CODEPILOT_BEARERTOKEN=$(openssl rand -hex 24)" "$image" ;;
 	onescript) onescript "$image" ;;
 	downloader) downloader "$image" ;;
 	ci)
@@ -243,6 +286,16 @@ for image in "${images[@]}"; do
 	executor | elementscript)
 		expect "$image: запуск" 'исполнител|скрипт|executor|usage|help|помощь|использован' "$image" --help ;;
 	jenkins)
+		if [[ $tag == *-s6 ]]; then
+			serves "$image: агент Swarm от jenkins под управлением s6" '^up ' \
+				'(pid=$(/command/s6-svstat -o pid /run/service/swarm) &&
+					test "$(cat "/proc/$pid/comm")" = java &&
+					grep -q "^Uid:[[:space:]]*10001[[:space:]]" "/proc/$pid/status" &&
+					/command/s6-svstat /run/service/swarm | grep "^up ")' \
+				--network none -e JENKINS_URL=http://127.0.0.1:8080 -e JENKINS_USER=offline \
+				-e JENKINS_SECRET_FILE=/etc/hostname "$image"
+			continue
+		fi
 		expect "$image: inbound" '^[0-9]+\.' "$image" inbound -version
 		expect "$image: swarm" 'passwordFile' "$image" swarm -help
 		if [[ $tag == *-edt ]]; then

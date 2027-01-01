@@ -18,6 +18,8 @@ if [ "${GITHUB_REF:-}" != refs/heads/main ] || [ "${GITHUB_EVENT_NAME:-}" = pull
 fi
 # shellcheck source=scripts/registry.sh
 source "$(dirname "$0")/registry.sh"
+# shellcheck source=scripts/compat.sh
+source "$(dirname "$0")/compat.sh"
 check_registry "$GITHUB_EVENT_NAME" "$GITHUB_REF"
 list=${1:?файл со списком образов}
 version=${2:-}
@@ -97,13 +99,24 @@ for image in "${images[@]}"; do
 	fi
 done
 
+push_tag() {
+	local ref=$1 plugin
+	docker push -q "$ref"
+	plugin=$(plugin_version "${repo##*/}" "$version")
+	if [[ -n $plugin ]]; then
+		docker tag "$ref" "${ref}_$plugin"
+		docker push -q "${ref}_$plugin"
+	fi
+}
+
 for image in "${images[@]}"; do
-	docker push -q "$image"
+	repo=${image%:*}
+	push_tag "$image"
 	if [ -n "$line" ]; then
 		tag=${image##*:}
 		alias="${image%:*}:$line${tag#"$version"}"
 		docker tag "$image" "$alias"
-		docker push -q "$alias"
+		push_tag "$alias"
 	fi
 done
 

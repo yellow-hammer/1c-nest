@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       tools:
-        description: 'Собрать OneScript, CI, PostgreSQL, Исполнитель и агент Jenkins'
+        description: 'Собрать инструменты, JDK, s6, MCP HTTP, PostgreSQL, Исполнитель и агент Jenkins'
         type: boolean
         default: false
       publish:
@@ -38,6 +38,12 @@ on:
     paths:
       - '.github/actions/load-downloader/**'
       - 'tests/stack.sh'
+      - 'tests/mcp-http.*'
+      - 'deploy/compose.*.yaml'
+      - 'deploy/config/**'
+      - 'jdk/**'
+      - 'mcp-http/**'
+      - 's6-overlay/**'
       - 'tests/rac.py'
       - 'compose.yaml'
       - 'web/**'
@@ -71,6 +77,12 @@ on:
       - 'tests/kind.sh'
       - '.github/actions/load-downloader/**'
       - 'tests/stack.sh'
+      - 'tests/mcp-http.*'
+      - 'deploy/compose.*.yaml'
+      - 'deploy/config/**'
+      - 'jdk/**'
+      - 'mcp-http/**'
+      - 's6-overlay/**'
       - 'tests/rac.py'
       - 'compose.yaml'
       - 'web/**'
@@ -316,7 +328,7 @@ jobs:
         run: |
           docker build -q -t "$IMAGE_PREFIX/postgres:17.11" postgres
           ONEC_VERSION="$VERSION" bash tests/stack.sh
-          ONEC_SERVER_PACKAGE=server32 ONEC_SERVER_PLATFORM=linux/386 ONEC_VERSION="$VERSION" bash tests/stack.sh
+          SEPARATE_RAS=1 ONEC_SERVER_PACKAGE=server32 ONEC_SERVER_PLATFORM=linux/386 ONEC_VERSION="$VERSION" bash tests/stack.sh
 
       - name: Установить и обновить стенд в Kubernetes
         if: startsWith(matrix.version, '8.3.27.') && contains(needs.plan.outputs.changed, 'all')
@@ -387,6 +399,12 @@ jobs:
 
       - name: Проверить образ
         run: bash tests/smoke.sh "$RUNNER_TEMP/images"
+
+      - name: Проверить HTTP, авторизацию и список инструментов MCP
+        run: |
+          if grep -q '/edt-mcp:' "$RUNNER_TEMP/images"; then
+            bash tests/mcp-http.sh
+          fi
 
       - name: Войти в ghcr.io
         if: env.PUBLISH == 'true' && !inputs.external

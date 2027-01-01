@@ -19,6 +19,38 @@ docker compose exec storage ss -ltn
 | `ras` | `RAS_PORT=1545`, для запуска только агента задайте `none` и замените проверку готовности |
 | `crserver` | `CRSERVER_PORT=1542` |
 
+### Отдельный RAS, технологический журнал и NetHASP
+
+Чтобы вынести RAS из агента кластера, добавьте [compose.ras.yaml](compose.ras.yaml). При этом встроенный RAS выключен, сервисы `init` и `admin` обращаются к `ras:1545`. Порт хоста привязан к loopback, его номер меняется через `RAS_HOST_PORT`.
+
+```bash
+docker compose -f compose.yaml -f deploy/compose.ras.yaml up -d --wait
+docker compose -f compose.yaml -f deploy/compose.ras.yaml exec ras rac cluster list localhost:1545
+```
+
+[compose.config.yaml](compose.config.yaml) подключает [logcfg.xml](config/logcfg.xml) к кластеру, а [nethasp.ini](config/nethasp.ini.example) к кластеру, автономному серверу, рабочему столу и runner. Шаблон NetHASP обращается к локальному адресу на UDP 475 без широковещательного поиска. При необходимости укажите свой менеджер лицензий в копии файла.
+
+```bash
+install -d -m 700 private
+cp -n deploy/config/nethasp.ini.example private/nethasp.ini
+# Укажите адрес в NH_SERVER_ADDR перед запуском
+NETHASP_INI=./private/nethasp.ini docker compose -f compose.yaml -f deploy/compose.config.yaml up -d --wait
+```
+
+В журнале сохраняются события `EXCP`, `CONN` и `CLSTR` за 24 часа в `/home/usr1cv8/.1cv8/techlog` на томе кластера. Ограничьте доступ к тому, так как события могут включать данные сеансов. Свой файл задайте в `LOGCFG_XML`. Оба дополнения Compose можно использовать одновременно.
+
+### Рабочий стол XFCE
+
+Для полноценного рабочего стола используйте [compose.xfce.yaml](compose.xfce.yaml). Файл пароля VNC обязателен. Укажите абсолютный путь в `VNC_PASSWORD_FILE`.
+
+```bash
+docker compose -f compose.yaml -f deploy/compose.xfce.yaml --profile desktop up -d --wait desktop
+```
+
+Откройте [noVNC](http://127.0.0.1:6080/). В меню «Офис» доступны обычный и тонкий клиенты. `s6-overlay` следит за Xvfb, XFCE, x11vnc и websockify. Службы работают от UID 999. Настройки сохраняются в отдельном томе `xfce-home`, файлы проекта в томе `desktop`. Для своих служб можно наследоваться от `s6-overlay:3.2.3.2` и добавить исполняемый `/etc/services.d/<имя>/run`.
+
+### Серверные режимы
+
 Для 32-битного кластера, сервера хранилища и инициализации PostgreSQL задайте `ONEC_SERVER_PACKAGE=server32` и `ONEC_SERVER_PLATFORM=linux/386`. Нужна поддержка 32-битных приложений в ядре хоста. При проверке `ibcmd` из 32-битной поставки зависал при создании файловой базы. Поэтому `ibcmd` и `ibsrv` поставляются в `server` и `platform` для amd64.
 
 Для отдельной файловой базы запустите `docker compose up -d --wait standalone`. При первом запуске `ibcmd` создаёт базу в томе `standalone`. Сервис `ibsrv` открывает [порт 8314](http://127.0.0.1:8314/) только на локальном интерфейсе хоста. Номер порта задаёт `ONEC_STANDALONE_PORT`. Этот сервис использует 64-битный образ `server` той же версии, в том числе рядом с 32-битным кластером.

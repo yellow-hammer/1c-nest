@@ -46,6 +46,11 @@ affected() {
 		deploy/helm/* | tests/kind.sh)
 			if [[ $EVENT == pull_request ]]; then cubes+=(helm); fi
 			;;
+		s6-overlay/*) echo all; return ;;
+		jdk/*) cubes+=(ci) ;;
+		ci/*) cubes+=(ci vrunner) ;;
+		mcp-http/* | tests/mcp-http.* | deploy/compose.mcp.yaml) cubes+=(ci edt) ;;
+		deploy/config/* | deploy/compose.*.yaml) echo all; return ;;
 		rac-gui/*) cubes+=(vnc) ;;
 		test-utils/*) cubes+=(vrunner ci) ;;
 		web/*) cubes+=(server) ;;
@@ -53,7 +58,7 @@ affected() {
 		coverage/* | edt-vrunner/* | edt-mcp/* | edt-desktop/*) cubes+=(edt) ;;
 		postgres/* | executor/*) cubes+=(ci) ;;
 		jenkins/*) echo all; return ;;
-		server/* | client/* | vnc/* | ci/* | onescript/* | downloader/* | vrunner/* | edt/*) cubes+=("${file%%/*}") ;;
+		server/* | client/* | vnc/* | onescript/* | downloader/* | vrunner/* | edt/*) cubes+=("${file%%/*}") ;;
 		tests/fixtures/*) cubes+=(edt) ;;
 		scripts/* | tests/smoke.sh | tests/stack.sh | tests/rac.py | compose.yaml | versions.json | .github/workflows/images.yml | .github/actions/cache-onescript/* | .github/actions/load-downloader/*)
 			echo all
@@ -75,24 +80,30 @@ has() {
 
 # Прерванная отправка может оставить произвольную часть тегов, включая алиасы линейки.
 published() {
-	local kind=$1 version=$2 line=$3 prefix name tag ref manifest exact_manifest
+	local kind=$1 version=$2 line=$3 prefix name tag ref manifest exact_manifest plugin
 	local -a names
 	prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
 	case $kind in
-	platform) names=(server web platform client-vnc thin-client rac-gui test-utils sonar-scanner jenkins:-vrunner vrunner vrunner:-vnc vrunner:-vrunner2 vrunner:-vrunner2-vnc)
+	platform) names=(server web platform client-vnc client-xfce gitsync thin-client rac-gui test-utils sonar-scanner jenkins:-vrunner jenkins:-vrunner-s6 vrunner vrunner:-vnc vrunner:-vrunner2 vrunner:-vrunner2-vnc)
 		if [[ $version == 8.3.27.* ]]; then names+=(server32); fi
 		;;
 	edt)
-		names=(edt edt-vrunner edt-desktop coverage jenkins:-edt)
+		names=(edt edt-vrunner edt-desktop coverage jenkins:-edt jenkins:-edt-s6)
 		if has_mcp "$version"; then names+=(edt-mcp edt-codepilot); fi
 		;;
 	esac
 	for name in "${names[@]}"; do
+		plugin=$(plugin_version "${name%:*}" "$version")
 		for tag in "$version" "$line"; do
 			[ -n "$tag" ] || continue
 			ref="$prefix/${name%:*}:$tag"
 			if [[ $name == *:* ]]; then ref+="${name#*:}"; fi
 			manifest=$(docker manifest inspect "$ref" 2>/dev/null) || return 1
+			if [[ -n $plugin ]]; then
+				local pinned
+				pinned=$(docker manifest inspect "${ref}_$plugin" 2>/dev/null) || return 1
+				[[ $pinned == "$manifest" ]] || return 1
+			fi
 			if [ "$tag" = "$version" ]; then
 				exact_manifest=$manifest
 			elif [ "$manifest" != "$exact_manifest" ]; then

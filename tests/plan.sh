@@ -72,18 +72,21 @@ export IMAGE_PREFIX=local DISTR="$temp"
 CHANGED=vnc bash scripts/build.sh platform 8.3.27.15 >"$temp/tags"
 diff -u - "$temp/tags" <<'TAGS'
 local/client-vnc:8.3.27.15
+local/client-xfce:8.3.27.15
 local/rac-gui:8.3.27.15
 local/vrunner:8.3.27.15-vnc
 local/vrunner:8.3.27.15-vrunner2-vnc
 local/test-utils:8.3.27.15
 TAGS
 CHANGED=client bash scripts/build.sh platform 8.3.27.15 >"$temp/tags"
-[ "$(wc -l <"$temp/tags")" -eq 11 ]
+[ "$(wc -l <"$temp/tags")" -eq 14 ]
 grep -Fx local/platform:8.3.27.15 "$temp/tags"
 if GITHUB_REF=refs/pull/42/merge bash scripts/publish.sh "$temp/tags"; then exit 1; fi
 
 CHANGED=all bash scripts/build.sh platform 8.3.27.15 >"$temp/all"
-[ "$(wc -l <"$temp/all")" -eq 13 ]
+[ "$(wc -l <"$temp/all")" -eq 16 ]
+grep -Fx local/gitsync:8.3.27.15 "$temp/all"
+grep -Fx local/jenkins:8.3.27.15-vrunner-s6 "$temp/all"
 grep -Fx local/jenkins:8.3.27.15-vrunner "$temp/all"
 grep -Fx local/web:8.3.27.15 "$temp/all"
 bash scripts/build.sh server32 8.3.27.15 | grep -Fx local/server32:8.3.27.15
@@ -99,11 +102,16 @@ for release in 2023.3.6 2024.2.6 2025.2.2 2025.2.3 2025.2.6 2026.1.3; do
 		grep -Fx "local/edt-codepilot:$release" "$temp/edt"
 		grep -Fx "local/edt-mcp:$release" "$temp/edt"
 	else
-		[ "$(wc -l <"$temp/edt")" -eq 5 ]
+		[ "$(wc -l <"$temp/edt")" -eq 6 ]
 	fi
 done
+MISSING=ghcr.io/org/1c-nest/edt-mcp:2025.2.6_1.24.5 RELEASE=2025.2.6 EDT=2025.2 PLATFORM=- NEW_ONLY=true plan
+grep -F '"line":"2025.2"' "$GITHUB_OUTPUT"
 PUSH_LOG="$temp/reuse" EXECUTOR_DISTR="$temp" bash scripts/build.sh tools >"$temp/tools"
 grep -Fx "tag test local/downloader:latest" "$temp/reuse"
+for tool in jenkins:2.2.1-s6 jdk:17 jdk:21 gitsync:3.9.2 s6-overlay:3.2.3.2 mcp-http:1; do
+	grep -Fx "local/$tool" "$temp/tools"
+done
 grep -Fx local/oscript-utils:2.2.1 "$temp/tools"
 grep -Fx local/executor:3.0.2.2 "$temp/tools"
 grep -Fx local/postgres:17.11 "$temp/tools"
@@ -139,6 +147,11 @@ push -q $repo:8.3.27.15-vrunner2-vnc
 tag $repo:8.3.27.15-vrunner2-vnc $repo:8.3.27-vrunner2-vnc
 push -q $repo:8.3.27-vrunner2-vnc
 TAGS
+repo=ghcr.io/org/1c-nest/edt-mcp
+echo "$repo:2026.1.3" >"$temp/tags"
+bash scripts/publish.sh "$temp/tags" 2026.1.3 2026.1
+grep -Fx "push -q ${repo}:2026.1.3_2.18.1" "$PUSH_LOG"
+grep -Fx "push -q ${repo}:2026.1_2.18.1" "$PUSH_LOG"
 
 # Подменённый архив из кэша не должен попасть в слой образа.
 echo incorrect >"$temp/cache.zip"
