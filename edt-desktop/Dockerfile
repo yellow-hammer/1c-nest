@@ -21,6 +21,8 @@ cd "$EDT_HOME"
 xvfb-run -a ./1cedt -nosplash -clean -application org.eclipse.equinox.p2.director \
     -repository file:///tmp/editing -installIU org.mard.dt.editing.feature.feature.group
 grep -F "org.mard.dt.editing.ui,$version." configuration/org.eclipse.equinox.simpleconfigurator/bundles.info
+# После установки плагина OSGi не должен читать кэш старого набора модулей.
+rm -rf configuration/org.eclipse.osgi configuration/org.eclipse.core.runtime
 chown -R edt configuration
 rm -rf /tmp/editing /tmp/editing.zip
 EOF

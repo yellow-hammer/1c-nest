@@ -21,8 +21,9 @@ ARG EDT_VERSION
 ARG WARMUP=1
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 # libgtk-3-0 нужна и без дисплея: без неё EDT не поднимает контекст проекта и экспорт висит до -timeout
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgtk-3-0 locales unzip \
+RUN fx='' && case "$EDT_VERSION" in 2023.*) fx=openjfx ;; esac \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgtk-3-0 locales unzip $fx \
  && rm -rf /var/lib/apt/lists/* \
  && localedef -i ru_RU -c -f UTF-8 -A /usr/share/locale/locale.alias ru_RU.UTF-8
 ENV LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8
@@ -112,6 +113,11 @@ awk -v vm="$jdk/bin" -v checker="$checker" '
 	{ print }
 ' "$ini" >"$ini.new"
 mv "$ini.new" "$ini"
+if [[ $EDT_VERSION == 2023.* ]]; then
+	# EDT 2023.3 использует JavaFX и обращается к адресам прямых буферов из хранилища проекта.
+	printf '%s\n' '--module-path=/usr/share/openjfx/lib' '--add-modules=javafx.controls,javafx.fxml,javafx.web' \
+		'--add-opens=java.base/java.nio=ALL-UNNAMED' '--add-opens=java.base/sun.nio.ch=ALL-UNNAMED' >> "$ini"
+fi
 cat "$ini"
 
 # Кэш OSGi собирается при сборке образа, а не в каждом контейнере
@@ -130,8 +136,9 @@ EOF
 
 FROM ${BASE_IMAGE}
 ARG EDT_VERSION
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates libgtk-3-0 locales tini \
+RUN fx='' && case "$EDT_VERSION" in 2023.*) fx=openjfx ;; esac \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates libgtk-3-0 locales tini $fx \
  && rm -rf /var/lib/apt/lists/* \
  && localedef -i ru_RU -c -f UTF-8 -A /usr/share/locale/locale.alias ru_RU.UTF-8
 # Без UTF-8 Java не открывает пути с кириллицей
