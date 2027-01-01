@@ -35,6 +35,7 @@ spec:
             - {name: RAC_ALLOW_CHANGES, value: {{ ternary "1" "0" .Values.desktop.allowChanges | quote }}}
             - {name: VNC_PASSWORD_FILE, value: /run/secrets/password}
             - {name: ONEC_NEST_SCREEN, value: {{ .Values.desktop.screen | quote }}}
+            - {name: ONEC_VNC_APP, value: {{ .Values.desktop.app | quote }}}
           readinessProbe:
             exec: {command: ["curl","-fsS","-o","/dev/null","http://127.0.0.1:6080/"]}
           volumeMounts: [{name: password, mountPath: /run/secrets, readOnly: true}]

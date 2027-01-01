@@ -26,6 +26,7 @@ web:
   vrdSecret: ""
 desktop:
   enabled: false
+  app: 1cv8
   existingSecret: ""
   admin: false
   allowChanges: false

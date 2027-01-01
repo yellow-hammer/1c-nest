@@ -13,6 +13,7 @@ ARG BASE_IMAGE=ubuntu:22.04
 
 FROM --platform=$BUILDPLATFORM ${DOWNLOADER_IMAGE} AS distr
 ARG DIST_KIND=platform
+ARG ONEC_DOWNLOADER=yard
 ARG ONEC_VERSION
 ARG ONEC_PREVIEW=false
 RUN --mount=type=secret,id=ONEC_LOGIN,env=ONEC_LOGIN,required=true \

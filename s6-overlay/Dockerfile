@@ -25,6 +25,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     xfce4 xfce4-goodies xfce4-terminal dbus-x11 x11-utils \
  && rm -rf /var/lib/apt/lists/*
 COPY *.desktop /usr/share/applications/
+RUN printf '[Desktop Entry]\nType=Application\nName=1C\nExec=/usr/local/bin/1c-nest-session\nOnlyShowIn=XFCE;\n' >/etc/xdg/autostart/onec.desktop
 COPY --chmod=755 desktop.sh service.sh /usr/local/lib/1c-nest/
 RUN for name in xvfb xfce x11vnc websockify; do \
     mkdir -p "/etc/services.d/$name" && \

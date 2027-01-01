@@ -1,4 +1,4 @@
-# Загрузчик дистрибутивов 1С с releases.1c.ru: yard и onec-download поверх образа onescript.
+# Загрузчик дистрибутивов 1С с releases.1c.ru: yard и OneGet поверх образа onescript.
 # Файлов 1С в образе нет.
 #   docker build --build-arg BASE_IMAGE=<образ onescript> -t downloader downloader
 #   docker run --rm -e ONEC_LOGIN -e ONEC_PASSWORD -v "$PWD/distr:/distr" downloader platform 8.3.27.2342 /distr
@@ -18,8 +18,14 @@ RUN for try in 1 2 3; do \
       sleep 30; \
     done \
  && yard --version
+ARG ONEGET_VERSION=0.6.3
+RUN curl --retry 4 -fsSL "https://github.com/firstBitMarksistskaya/oneget/releases/download/$ONEGET_VERSION/oneget_Linux_x86_64.tar.gz" -o /tmp/oneget.tar.gz \
+ && echo '38e784c2bca05660040b5a0cc6e60fddc55ae6fa6eadc8f841af08eeb2755700  /tmp/oneget.tar.gz' | sha256sum -c - \
+ && tar -xzf /tmp/oneget.tar.gz -C /usr/local/bin oneget \
+ && rm /tmp/oneget.tar.gz \
+ && oneget --version
 COPY --chmod=0755 onec-download /usr/local/bin/onec-download
-LABEL org.opencontainers.image.title="yard ${YARD_VERSION}" \
+LABEL org.opencontainers.image.title="yard ${YARD_VERSION}, OneGet ${ONEGET_VERSION}" \
       org.opencontainers.image.version="${YARD_VERSION}"
 ENTRYPOINT ["onec-download"]
 CMD ["help"]

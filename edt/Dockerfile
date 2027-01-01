@@ -11,6 +11,7 @@ ARG BASE_IMAGE=ubuntu:22.04
 
 FROM ${DOWNLOADER_IMAGE} AS distr
 ARG EDT_VERSION
+ARG ONEC_DOWNLOADER=yard
 RUN --mount=type=secret,id=ONEC_LOGIN,env=ONEC_LOGIN,required=true \
     --mount=type=secret,id=ONEC_PASSWORD,env=ONEC_PASSWORD,required=true \
     onec-download edt "${EDT_VERSION:?}" /distr

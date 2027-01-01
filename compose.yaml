@@ -120,6 +120,7 @@ services:
     user: "999:999"
     environment:
       VNC_PASSWORD_FILE: /run/secrets/vnc
+      ONEC_VNC_APP: ${ONEC_VNC_APP:-1cv8}
       ONEC_NEST_SCREEN: ${ONEC_NEST_SCREEN:-1440x900x24}
     secrets: [vnc]
     ports:

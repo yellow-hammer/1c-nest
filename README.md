@@ -23,7 +23,9 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 
 ## Образы
 
-В [матрице CI](versions.json) платформы 8.3.20–8.3.27 и 8.5.1, а также EDT 2023.3, 2024.2, 2025.2 и 2026.1. Линейку 8.5.4 проверяем отдельно с `preview=true`. В образы входят все языки выбранной поставки. Состав можно ограничить при сборке.
+В [матрице CI](versions.json) платформы 8.3.20–8.3.27, 8.5.1 и 8.5.4, а также EDT 2023.3, 2024.2, 2025.2 и 2026.1. Пока в 8.5.4 доступны только ознакомительные сборки, их теги содержат `-preview`. Стабильный выпуск получает обычные теги. В образы входят все языки выбранной поставки. Состав можно ограничить при сборке.
+
+Для [одновременной публикации в GHCR и Docker Hub](CI.md#docker-hub) включите зеркалирование. Образы 1С требуют приватных репозиториев на обеих площадках.
 
 В таблице опущен префикс `ghcr.io/yellow-hammer/1c-nest/`. Для платформы и EDT выбирайте конкретную сборку (например, `8.3.27.2490`) или линейку (`8.3.27`). При сборке линейки загрузчик выбирает новейшую стабильную версию. Для воспроизводимой сборки фиксируйте образ по digest.
 
@@ -32,11 +34,11 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 | Образ | Назначение | Рецепт и основа |
 |---|---|---|
 | `onescript:2.2.1`, `onescript:1.9.4` | oscript и opm | [onescript](onescript/Dockerfile) поверх Ubuntu 22.04 или своего образа |
-| `downloader:latest` | yard 1.14.0 и команда `onec-download` | [downloader](downloader/Dockerfile) поверх OneScript 2 |
+| `downloader:latest` | yard 1.14.0, OneGet 0.6.3 и команда `onec-download` | [downloader](downloader/Dockerfile) поверх OneScript 2 |
 | `ci:2.2.1` | OneScript, yard, gitsync 3.9.2, Git, SSH, jq, Python 3 | [ci](ci/Dockerfile) поверх загрузчика |
 | `server:8.3.27` | ragent, ras, rac, crserver, ibcmd, ibsrv, webinst и модули веб-сервера | [server](server/Dockerfile) без клиента |
 | `platform:8.3.27` | Конфигуратор, толстый и тонкий клиенты, ibcmd, ibsrv, сервер, Xvfb | [client](client/Dockerfile) |
-| `client-vnc:8.3.27` | Рабочий стол с терминалом, VNC и noVNC | [vnc](vnc/Dockerfile) поверх platform |
+| `client-vnc:8.3.27` | Автозапуск 1С, тонкого клиента или терминала в VNC и noVNC | [vnc](vnc/Dockerfile) поверх platform |
 | `vrunner:8.3.27`, `vrunner:8.3.27-vnc` | vanessa-runner 3.2.0, OneScript 2.2.1, Vanessa-ADD | [vrunner](vrunner/Dockerfile) поверх platform или client-vnc с OneScript |
 | `vrunner:8.3.27-vrunner2`, `vrunner:8.3.27-vrunner2-vnc` | vanessa-runner 2.6.2, OneScript 1.9.4, Vanessa-ADD | тот же рецепт с другими версиями |
 | `edt:2026.1` | 1C:EDT в режиме командной строки, Java 17 | [edt](edt/Dockerfile) |
@@ -45,7 +47,7 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 
 | Образ | Когда нужен |
 |---|---|
-| [jdk:17 и jdk:21](jdk/Dockerfile) | OpenJDK с компилятором и русской локалью для сборочных агентов |
+| [jdk:17 и jdk:21](jdk/Dockerfile), [jdk:25](sonar-scanner/Dockerfile) | OpenJDK с компилятором для сборочных агентов. Для JDK 25 используется Eclipse Temurin |
 | [gitsync:3.9.2 и gitsync:8.3.27](ci/Dockerfile) | Отдельная команда синхронизации, с платформой по тегу 1С |
 | [s6-overlay:3.2.3.2](s6-overlay/Dockerfile) | Базовый образ с s6 для собственных служб |
 | [client-xfce:8.3.27](deploy/compose.xfce.yaml) | XFCE, клиент 1С, VNC и noVNC с перезапуском служб через s6 |
@@ -57,7 +59,7 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 | [thin-client:8.3.27](client/Dockerfile) | Отдельная установка тонкого клиента для серверной базы или веб-сервера |
 | [rac-gui:8.3.27](rac-gui/gui.py) | Администрирование через RAS в браузере. По умолчанию доступен просмотр, изменения требуют подтверждения |
 | [test-utils:8.3.27](test-utils/Dockerfile) | vanessa-runner 3, ADD, Packman, Deployka, Vanessa Automation, VNC, снимки экрана, xdotool, ImageMagick, Pandoc и Git LFS |
-| [sonar-scanner:8.3.27](sonar-scanner/Dockerfile) | SonarScanner CLI со справкой BSL из выбранной версии платформы |
+| [sonar-scanner:8.3.27](sonar-scanner/Dockerfile) | SonarScanner CLI на JDK 25 со справкой BSL из выбранной версии платформы |
 | [executor:3.0.2.2](executor/Dockerfile) | 1С:Исполнитель, отдельный ключ developer.1c.ru или локальный архив |
 | [edt-desktop:2026.1](edt-desktop/Dockerfile) | Графическая EDT с плагином Disable Editing, VNC и noVNC |
 | [edt-vrunner:2026.1](edt-vrunner/Dockerfile) | EDT CLI, OneScript 2 и vanessa-runner 3 |
@@ -111,6 +113,17 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/edt:2026.1 \
 Для VNC используйте локальный адрес или защищённый туннель. Для клиента и Конфигуратора подготовьте лицензию. Файл сетевого ключа подключается в `/opt/1cv8/conf/nethasp.ini`, каталог программных лицензий в `/var/1C/licenses`. Учитывайте привязку лицензии к машине при пересоздании контейнера. В клиентском образе установлено `DisableUnsafeActionProtection=.*`. Запускайте только доверенный код и подключайте только нужные каталоги.
 
 ## Сборка
+
+[Makefile](Makefile) вызывает те же сценарии, что и CI. `make` показывает цели. Для отдельного образа он соберёт и необходимые базовые образы.
+
+```bash
+make check
+make server VERSION=8.3.27.2342 DISTR="$PWD/distr"
+make client-vnc sonar-scanner VERSION=8.3.27.2342 ONEC_DOWNLOADER=oneget
+make edt VERSION=2026.1.3
+```
+
+Для загрузки из сети экспортируйте `ONEC_LOGIN` и `ONEC_PASSWORD` в окружение. По умолчанию работает yard. Для точных сборок платформы 8.3 (x64 и i386) и EDT можно выбрать [OneGet](https://github.com/firstBitMarksistskaya/oneget) через `ONEC_DOWNLOADER=oneget`. Каталог версий и платформа 8.5 используют yard. Каталог `DISTR` имеет приоритет над обоими загрузчиками.
 
 Команды выполняются из корня репозитория в Bash. По умолчанию теги локальные, без префикса GHCR. В Git Bash на Windows для аргументов с путями контейнера используйте `export MSYS_NO_PATHCONV=1`.
 

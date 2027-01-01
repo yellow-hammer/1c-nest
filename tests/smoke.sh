@@ -70,9 +70,15 @@ onescript() {
 downloader() {
 	local image=$1
 	expect "$image: справка" 'onec-download latest' "$image" help
+	expect "$image: OneGet" 'oneget version 0\.6\.3' --entrypoint oneget "$image" --version
 	if [ -n "${ONEC_LOGIN:-}" ] && [ -n "${ONEC_PASSWORD:-}" ]; then
 		expect "$image: последняя сборка 8.3.27" '^8\.3\.27\.[0-9]+$' -e ONEC_LOGIN -e ONEC_PASSWORD \
 			"$image" latest platform 8.3.27
+		expect "$image: OneGet распаковал платформу" 'oneget ok' -e ONEC_LOGIN -e ONEC_PASSWORD \
+			-e ONEC_DOWNLOADER=oneget --entrypoint bash "$image" -ec '
+			version=$(onec-download latest platform 8.3.27)
+			onec-download platform "$version" /distr
+			echo "oneget ok"'
 	fi
 }
 
@@ -132,6 +138,10 @@ novnc() {
 client_vnc() {
 	local image=$1
 	novnc "$image"
+	serves "$image: автозапуск 1С в noVNC" '^client ok$' \
+		'pgrep -x 1cv8 && curl -fsS -o /dev/null http://127.0.0.1:6080/vnc.html && echo "client ok"' --network none "$image"
+	serves "$image: выбор терминала" '^terminal ok$' \
+		'pgrep -x xterm && echo "terminal ok"' -e ONEC_VNC_APP=xterm "$image"
 	# Запуск конфигуратора с окном заканчивается, когда он закрылся
 	expect "$image: запуск конфигуратора завершается вместе с ним" 'запуск завершился' -w /tmp "$image" bash -c '
 		ibcmd infobase create --db-path=/tmp/ib >/dev/null || exit 1
@@ -248,7 +258,7 @@ for image in "${images[@]}"; do
 				pgrep -u usr1cv8 -x x11vnc >/tmp/vnc.pid && pkill -9 -u usr1cv8 -x x11vnc
 				false
 			else
-				pgrep -u usr1cv8 -x xfwm4 && pgrep -u usr1cv8 -x xfce4-panel &&
+				pgrep -u usr1cv8 -x xfwm4 && pgrep -u usr1cv8 -x xfce4-panel && pgrep -u usr1cv8 -x 1cv8 &&
 				pgrep -u usr1cv8 -x x11vnc && ! kill -0 "$(cat /tmp/vnc.pid)" 2>/dev/null &&
 				curl -fsS -o /dev/null http://127.0.0.1:6080/vnc.html && echo "desktop ok"
 			fi' --network none -e "VNC_PASSWORD=$(openssl rand -hex 4)" "$image" ;;
@@ -332,7 +342,8 @@ for image in "${images[@]}"; do
 			'nircmd savescreenshot /tmp/test.png && test -s /tmp/test.png && echo "screen ok"' ;;
 	sonar-scanner)
 		expect "$image: сканер и справка BSL" 'SonarScanner CLI' --entrypoint sh "$image" -ec \
-			'test -s "$ONEC_HELP/shcntx_ru.hbk"; sonar-scanner --version' ;;
+			'test -s "$ONEC_HELP/shcntx_ru.hbk"; test "$SONAR_SCANNER_SKIP_JRE_PROVISIONING" = true
+			test "$(command -v java)" = "$JAVA_HOME/bin/java"; javac -version | grep "^javac 25[.]"; sonar-scanner --version' ;;
 	coverage)
 		expect "$image: Coverage41C" 'Usage: Coverage41C' "$image" --help ;;
 	edt-vrunner)

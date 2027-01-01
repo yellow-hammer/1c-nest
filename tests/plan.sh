@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 export PATH="$temp:$PATH" DOWNLOADER_IMAGE=test GITHUB_REPOSITORY=org/1c-nest
+unset DOCKERHUB_MODE DOCKERHUB_NAMESPACE MATRIX_PREVIEW
 export EVENT=workflow_dispatch REF=refs/heads/main PUBLISH=true EDT=- PLATFORM='8.3.27.15 8.3.27'
 export GITHUB_OUTPUT="$temp/output"
 cat > "$temp/docker" <<'STUB'
@@ -12,6 +13,10 @@ cat > "$temp/docker" <<'STUB'
 case $1 in
 push|tag) echo "$*" >>"$PUSH_LOG" ;;
 run) echo "${RELEASE:-8.3.27.15}" ;;
+--config)
+	if [[ ${HUB_OPEN:-false} == true ]]; then exit 0; fi
+	echo 'unauthorized: authentication required' >&2
+	exit 1 ;;
 manifest)
 	[ "$3" != "${MISSING:-}" ] || exit 1
 	if [ "$3" = "${OLD:-}" ]; then echo stale; else echo current; fi ;;
@@ -37,6 +42,13 @@ ONEC_PREVIEW=true PUBLISH=false EDT='' PLATFORM=8.5.4 RELEASE=8.5.4.2145 plan
 grep -Fx 'publish=false' "$GITHUB_OUTPUT"
 grep -Fx 'edt=[]' "$GITHUB_OUTPUT"
 grep -Fx 'platform=[{"version":"8.5.4.2145","line":"8.5.4"}]' "$GITHUB_OUTPUT"
+jq -e '.platform | index("8.5.4") != null' versions.json
+PLATFORM=8.5.4 RELEASE=8.5.4.2145-preview plan
+grep -Fx 'publish=true' "$GITHUB_OUTPUT"
+grep -Fx 'platform=[{"version":"8.5.4.2145","line":"8.5.4","preview":true}]' "$GITHUB_OUTPUT"
+PLATFORM=8.5.4 RELEASE=8.5.4.2200 plan
+grep -Fx 'platform=[{"version":"8.5.4.2200","line":"8.5.4"}]' "$GITHUB_OUTPUT"
+if PLATFORM=8.5.4.2145 RELEASE=8.5.4.2200 plan; then exit 1; fi
 NEW_ONLY=true plan
 grep -Fx 'platform=[]' "$GITHUB_OUTPUT"
 for problem in MISSING OLD; do
@@ -69,6 +81,14 @@ if EXTERNAL=true NEST_REGISTRY=localhost:5000/team NEW_ONLY=true plan; then exit
 if EXTERNAL=true NEST_REGISTRY=localhost:5000/team EVENT=pull_request plan; then exit 1; fi
 
 export IMAGE_PREFIX=local DISTR="$temp"
+make --no-print-directory client-xfce sonar-scanner VERSION=8.3.27.15 >"$temp/make"
+diff -u - "$temp/make" <<'TAGS'
+local/platform:8.3.27.15
+local/client-vnc:8.3.27.15
+local/client-xfce:8.3.27.15
+local/sonar-scanner:8.3.27.15
+TAGS
+make --no-print-directory server VERSION=8.3.27.15 | grep -Fx local/server:8.3.27.15
 CHANGED=vnc bash scripts/build.sh platform 8.3.27.15 >"$temp/tags"
 diff -u - "$temp/tags" <<'TAGS'
 local/client-vnc:8.3.27.15
@@ -109,7 +129,7 @@ MISSING=ghcr.io/org/1c-nest/edt-mcp:2025.2.6_1.24.5 RELEASE=2025.2.6 EDT=2025.2 
 grep -F '"line":"2025.2"' "$GITHUB_OUTPUT"
 PUSH_LOG="$temp/reuse" EXECUTOR_DISTR="$temp" bash scripts/build.sh tools >"$temp/tools"
 grep -Fx "tag test local/downloader:latest" "$temp/reuse"
-for tool in jenkins:2.2.1-s6 jdk:17 jdk:21 gitsync:3.9.2 s6-overlay:3.2.3.2 mcp-http:1; do
+for tool in jenkins:2.2.1-s6 jdk:17 jdk:21 jdk:25 gitsync:3.9.2 s6-overlay:3.2.3.2 mcp-http:1; do
 	grep -Fx "local/$tool" "$temp/tools"
 done
 grep -Fx local/oscript-utils:2.2.1 "$temp/tools"
@@ -153,6 +173,32 @@ bash scripts/publish.sh "$temp/tags" 2026.1.3 2026.1
 grep -Fx "push -q ${repo}:2026.1.3_2.18.1" "$PUSH_LOG"
 grep -Fx "push -q ${repo}:2026.1_2.18.1" "$PUSH_LOG"
 
+# Docker Hub получает идентичные теги и не принимает файлы 1С в открытые репозитории.
+export DOCKERHUB_MODE=all DOCKERHUB_NAMESPACE=example
+if DOCKERHUB_NAMESPACE=example/project plan || DOCKERHUB_MODE=typo plan; then exit 1; fi
+MISSING=docker.io/example/platform:8.3.27 NEW_ONLY=true plan
+grep -F '"line":"8.3.27"' "$GITHUB_OUTPUT"
+: >"$PUSH_LOG"
+if HUB_OPEN=true bash scripts/publish.sh "$temp/tags"; then exit 1; fi
+if grep '^push ' "$PUSH_LOG" | grep -v ':visibility-check$'; then exit 1; fi
+bash scripts/publish.sh "$temp/tags" 2026.1.3 2026.1
+grep -Fx 'push -q docker.io/example/edt-mcp:2026.1_2.18.1' "$PUSH_LOG"
+: >"$PUSH_LOG"
+echo 'ghcr.io/org/1c-nest/vrunner:8.5.4.2145-vnc' >"$temp/tags"
+MATRIX_PREVIEW=true bash scripts/publish.sh "$temp/tags" 8.5.4.2145 8.5.4
+for prefix in docker.io/example ghcr.io/org/1c-nest; do
+	grep -Fx "push -q $prefix/vrunner:8.5.4.2145-preview-vnc" "$PUSH_LOG"
+	grep -Fx "push -q $prefix/vrunner:8.5.4-preview-vnc" "$PUSH_LOG"
+done
+if grep -E '^push .*:8\.5\.4(\.2145)?-vnc' "$PUSH_LOG"; then exit 1; fi
+: >"$PUSH_LOG"
+printf 'ghcr.io/org/1c-nest/%s\n' platform:8.3.27.15 ci:2.2.1 >"$temp/tags"
+DOCKERHUB_MODE=public bash scripts/publish.sh "$temp/tags"
+grep -Fx 'push -q docker.io/example/ci:2.2.1' "$PUSH_LOG"
+grep -Fx 'push -q ghcr.io/org/1c-nest/platform:8.3.27.15' "$PUSH_LOG"
+if grep -F 'docker.io/example/platform:' "$PUSH_LOG"; then exit 1; fi
+unset DOCKERHUB_MODE DOCKERHUB_NAMESPACE
+
 # Подменённый архив из кэша не должен попасть в слой образа.
 echo incorrect >"$temp/cache.zip"
 if LC_ALL=C bash onescript/download.sh 2.2.1 "$temp/cache.zip" >"$temp/sha" 2>&1; then exit 1; fi
@@ -176,3 +222,27 @@ latest() {
 if latest 8.5.4 || grep -q -- --get-beta-versions "$YARD_LOG"; then exit 1; fi
 [ "$(ONEC_PREVIEW=true latest 8.5.4)" = 8.5.4.2145 ]
 grep -q -- --get-beta-versions "$YARD_LOG"
+[ "$(bash downloader/onec-download matrix platform 8.5.4)" = 8.5.4.2145-preview ]
+sed -i 's/"Версии":\[/"Версии":[{"Версия":"8.5.4.2100","Бета":false},/' "$temp/yard"
+[ "$(bash downloader/onec-download matrix platform 8.5.4)" = 8.5.4.2100 ]
+[ "$(bash downloader/onec-download matrix platform 8.5.4.2145)" = 8.5.4.2145-preview ]
+
+# OneGet получает учётную запись из окружения и точную версию без подстановки latest.
+cat >"$temp/oneget" <<'STUB'
+#!/bin/bash
+set -eu
+[[ $ONEGET_USER == test && $ONEGET_PASSWORD == test && $1 == get && $2 == --path ]]
+case $4 in
+platform:linux.full.x64@8.3.27.15) file=setup-full-8.3.27.15-x86_64.run; archive=server64_test.tar.gz ;;
+platform:linux.full.x32@8.3.27.15) file=setup-full-8.3.27.15-i386.run; archive=server32_test.tar.gz ;;
+edt:linux@2026.1.3) file=1ce-installer-cli; archive=1c_edt_distr_offline_test.tar.gz ;;
+*) exit 1 ;;
+esac
+touch "$file"
+tar -czf "$3/$archive" "$file"
+STUB
+chmod +x "$temp/oneget"
+export ONEC_DOWNLOADER=oneget
+for kind in platform server32; do bash downloader/onec-download "$kind" 8.3.27.15 "$temp/$kind"; done
+bash downloader/onec-download edt 2026.1.3 "$temp/edt-test"
+if bash downloader/onec-download platform 8.5.4.2145 "$temp/wrong"; then exit 1; fi

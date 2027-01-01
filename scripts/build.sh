@@ -89,7 +89,8 @@ distr_args() {
 		DOWNLOADER_IMAGE=1c-nest-build/downloader
 	fi
 	distr=(--build-arg "ONEC_LANGUAGES=${ONEC_LANGUAGES:-all}" --build-arg "DOWNLOADER_IMAGE=$DOWNLOADER_IMAGE" --secret id=ONEC_LOGIN --secret id=ONEC_PASSWORD)
-	if [ "${ONEC_PREVIEW:-}" = true ]; then
+	distr+=(--build-arg "ONEC_DOWNLOADER=${ONEC_DOWNLOADER:-yard}")
+	if [ "${ONEC_PREVIEW:-}" = true ] || [ "${MATRIX_PREVIEW:-}" = true ]; then
 		distr+=(--build-arg ONEC_PREVIEW=true)
 	fi
 }
@@ -127,6 +128,7 @@ tools() {
 	for jdk in 17 21; do
 		build "$prefix/jdk:$jdk" --build-arg OPENJDK_VERSION="$jdk" "$root/jdk"
 	done
+	build "$prefix/jdk:25" --target jdk "$root/sonar-scanner"
 	build "$prefix/s6-overlay:3.2.3.2" "$root/s6-overlay"
 	build "$prefix/mcp-http:1" "$root/mcp-http"
 	stage 1c-nest-build/ci-runner --build-arg BASE_IMAGE="$prefix/ci:$onescript" "$root/vrunner"
@@ -161,32 +163,50 @@ server32() {
 		--build-arg BASE_IMAGE=debian:bookworm-slim "${distr[@]}" --build-arg ONEC_VERSION="$version" "$root/server"
 }
 
+component() {
+	local name=$1 version=$2
+	local client="$prefix/platform:$version" vnc="$prefix/client-vnc:$version"
+	case $name in
+	server | client | thin-client)
+		distr_args
+		case $name in
+		server) build "$prefix/server:$version" "${distr[@]}" --build-arg ONEC_VERSION="$version" "$root/server" ;;
+		client) build "$client" "${distr[@]}" --build-arg ONEC_VERSION="$version" "$root/client" ;;
+		thin-client) build "$prefix/thin-client:$version" "${distr[@]}" --build-arg ONEC_VERSION="$version" \
+			--target thin-client --build-arg CLIENT=thin "$root/client" ;;
+		esac ;;
+	web) build "$prefix/web:$version" --build-arg BASE_IMAGE="$prefix/server:$version" "$root/web" ;;
+	sonar-scanner) build "$prefix/sonar-scanner:$version" --build-arg BASE_IMAGE="$client" --build-arg ONEC_VERSION="$version" "$root/sonar-scanner" ;;
+	client-vnc) build "$vnc" --build-arg BASE_IMAGE="$client" "$root/vnc" ;;
+	client-xfce) build "$prefix/client-xfce:$version" --build-arg BASE_IMAGE="$vnc" --target desktop "$root/s6-overlay" ;;
+	rac-gui) build "$prefix/rac-gui:$version" --build-arg BASE_IMAGE="$vnc" "$root/rac-gui" ;;
+	*) echo "Неизвестный образ: $name" >&2; exit 2 ;;
+	esac
+}
+
 platform() {
 	local version=$1
-	local server="$prefix/server:$version" client="$prefix/platform:$version" vnc="$prefix/client-vnc:$version"
+	local client="$prefix/platform:$version" vnc="$prefix/client-vnc:$version"
 	local runner=0 new_client=0 new_vnc=0
 	if changed onescript || changed vrunner; then
 		runner=1
 	fi
 
 	if changed server; then
-		distr_args
-		build "$server" "${distr[@]}" --build-arg ONEC_VERSION="$version" "$root/server"
+		component server "$version"
 		if [[ $version == 8.3.27.* && -z ${DISTR:-} ]]; then server32 "$version"; fi
-		build "$prefix/web:$version" --build-arg BASE_IMAGE="$server" "$root/web"
+		component web "$version"
 	fi
 	if changed client || { { changed vnc || [ $runner = 1 ]; } && ! available "$client"; }; then
-		distr_args
-		build "$client" "${distr[@]}" --build-arg ONEC_VERSION="$version" "$root/client"
-		build "$prefix/sonar-scanner:$version" --build-arg BASE_IMAGE="$client" --build-arg ONEC_VERSION="$version" "$root/sonar-scanner"
-		build "$prefix/thin-client:$version" "${distr[@]}" --build-arg ONEC_VERSION="$version" \
-			--target thin-client --build-arg CLIENT=thin "$root/client"
+		component client "$version"
+		component sonar-scanner "$version"
+		component thin-client "$version"
 		new_client=1
 	fi
 	if [ $new_client = 1 ] || changed vnc || { [ $runner = 1 ] && ! available "$vnc"; }; then
-		build "$vnc" --build-arg BASE_IMAGE="$client" "$root/vnc"
-		build "$prefix/client-xfce:$version" --build-arg BASE_IMAGE="$vnc" --target desktop "$root/s6-overlay"
-		build "$prefix/rac-gui:$version" --build-arg BASE_IMAGE="$vnc" "$root/rac-gui"
+		component client-vnc "$version"
+		component client-xfce "$version"
+		component rac-gui "$version"
 		new_vnc=1
 	fi
 	if [ $new_client = 1 ] || [ $runner = 1 ]; then
@@ -220,6 +240,7 @@ edt() {
 }
 
 case ${1:-} in
+component) component "${2:?образ}" "${3:?версия}" ;;
 tools) tools ;;
 executor) executor executor "${2:-3.0.2.2}" ;;
 elementscript) executor elementscript "${2:-10.0.4}" ;;

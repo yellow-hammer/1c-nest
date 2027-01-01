@@ -16,6 +16,7 @@ RUN apt-get update \
  && mv /tmp/novnc/usr/share/novnc /usr/share/novnc \
  && rm -rf /tmp/novnc /tmp/novnc_*.deb /var/lib/apt/lists/*
 COPY --chmod=0644 index.html /usr/share/novnc/index.html
-ENV ONEC_NEST_VNC=1
+COPY --chmod=755 session.sh /usr/local/bin/1c-nest-session
+ENV ONEC_NEST_VNC=1 ONEC_VNC_APP=1cv8
 EXPOSE 5900 6080
-CMD ["1c-nest-display", "xterm", "-fa", "DejaVu Sans Mono", "-fs", "13", "-geometry", "100x32"]
+CMD ["1c-nest-display", "1c-nest-session"]

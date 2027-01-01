@@ -1,6 +1,15 @@
 #!/bin/bash
 # Хост и пространство имён задаются администратором, а не инициатором сборки.
 check_registry() {
+	case ${DOCKERHUB_MODE:-off} in
+	off) ;;
+	public | all)
+		if ! [[ ${DOCKERHUB_NAMESPACE:-} =~ ^[a-z0-9][a-z0-9_-]*$ && $DOCKERHUB_NAMESPACE != library ]]; then
+			echo 'Укажите DOCKERHUB_NAMESPACE без адреса реестра и слешей' >&2
+			return 1
+		fi ;;
+	*) echo 'DOCKERHUB_MODE должен быть off, public или all' >&2; return 1 ;;
+	esac
 	[[ ${EXTERNAL:-false} == true ]] || return 0
 	if [[ $1 != workflow_dispatch || $2 != refs/heads/main || ${PUBLISH:-} != true || ${NEW_ONLY:-} == true ]]; then
 		echo 'Для внешнего реестра нужен ручной запуск из main с publish=true и new_only=false' >&2

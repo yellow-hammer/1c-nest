@@ -1,5 +1,5 @@
 #!/bin/bash
-# Публикация образов в ghcr.io или настроенный приватный реестр.
+# Публикация в GHCR и при необходимости Docker Hub либо отдельно в приватный реестр.
 #   publish.sh <файл со списком образов от build.sh> [<версия> <линейка>]
 # С линейкой каждый образ получает и её тег: vrunner:8.3.27.2342-vnc -> vrunner:8.3.27-vnc.
 # Пакеты onescript, downloader и ci открытые: в их образах не должно быть файлов 1С.
@@ -28,11 +28,25 @@ public=' onescript downloader ci '
 mapfile -t images <"$list"
 [ "${#images[@]}" -gt 0 ] || exit 1
 for image in "${images[@]}"; do
-	[[ $image == "ghcr.io/${GITHUB_REPOSITORY,,}/"*:* ]] || { echo "Чужой реестр или пакет: $image" >&2; exit 1; }
+	[[ $image == "ghcr.io/${GITHUB_REPOSITORY,,}/"* && ${image#ghcr.io/*/*/} =~ ^[a-z0-9-]+:[a-zA-Z0-9._-]+$ ]] || { echo "Чужой реестр или пакет: $image" >&2; exit 1; }
 	if [ -n "$line" ]; then
 		[[ $line == "${version%.*}" && ${image##*:} == "$version"* ]] || exit 1
 	fi
 done
+
+if [[ ${MATRIX_PREVIEW:-} == true ]]; then
+	[[ $version =~ ^8\.5\.4\.[0-9]+$ ]] || exit 1
+	for i in "${!images[@]}"; do
+		src=${images[i]}
+		[[ $src == *:"$version" || $src == *:"$version"-* ]] || exit 1
+		images[i]=${src/":$version"/":$version-preview"}
+		docker tag "$src" "${images[i]}"
+	done
+fi
+
+is_public() {
+	[[ $public == *" ${1##*/} "* ]]
+}
 
 if [[ ${EXTERNAL:-false} == true ]]; then
 	public=''
@@ -41,11 +55,15 @@ if [[ ${EXTERNAL:-false} == true ]]; then
 		images[i]="$NEST_REGISTRY/${src##*/}"
 		docker tag "$src" "${images[i]}"
 	done
+elif [[ ${DOCKERHUB_MODE:-off} != off ]]; then
+	# Обе площадки получают один и тот же уже проверенный образ.
+	for src in "${images[@]}"; do
+		if [[ $DOCKERHUB_MODE == public ]] && ! is_public "${src%:*}"; then continue; fi
+		mirror="docker.io/$DOCKERHUB_NAMESPACE/${src##*/}"
+		docker tag "$src" "$mirror"
+		images+=("$mirror")
+	done
 fi
-
-is_public() {
-	[[ $public == *" ${1##*/} "* ]]
-}
 
 # Код ответа ghcr.io на анонимный запрос к пакету: 200 - открыт, 401 и 403 - закрыт
 anonymous() {
@@ -57,7 +75,7 @@ private_or_die() {
 	printf 'FROM scratch\nLABEL org.opencontainers.image.source=%s\nCOPY <<EOF /visibility-check\nno 1C content\nEOF\n' \
 		"${IMAGE_SOURCE:?}" | docker build -q -t "$repo:visibility-check" - >/dev/null
 	docker push -q "$repo:visibility-check" >/dev/null
-	if [[ ${EXTERNAL:-false} == true ]]; then
+	if [[ ${EXTERNAL:-false} == true || $repo == docker.io/* ]]; then
 		verify_private "$repo:visibility-check"
 		return
 	fi
@@ -121,7 +139,7 @@ for image in "${images[@]}"; do
 done
 
 for repo in $repos; do
-	if is_public "$repo" && [ "$(anonymous "$repo")" != 200 ]; then
+	if [[ $repo == ghcr.io/* ]] && is_public "$repo" && [ "$(anonymous "$repo")" != 200 ]; then
 		echo "${repo#ghcr.io/}: пакет доступен по правам организации"
 	fi
 done

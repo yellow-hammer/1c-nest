@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       publish:
-        description: 'Опубликовать в ghcr.io'
+        description: 'Опубликовать в GHCR и, если настроен, в Docker Hub'
         type: boolean
         default: false
       external:
@@ -115,6 +115,8 @@ permissions: {}
 
 env:
   EXTERNAL: ${{ inputs.external }}
+  DOCKERHUB_MODE: ${{ github.ref == 'refs/heads/main' && !inputs.external && vars.DOCKERHUB_MODE || 'off' }}
+  DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
   NEST_REGISTRY: ${{ vars.NEST_REGISTRY }}
   ONEC_LANGUAGES: ${{ vars.ONEC_LANGUAGES }}
   TEST_UTILS_EXTRA_PACKAGES: ${{ vars.TEST_UTILS_EXTRA_PACKAGES }}
@@ -176,6 +178,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Проверить теги Docker Hub с авторизацией
+        if: env.DOCKERHUB_MODE == 'all' && (github.event_name == 'schedule' || inputs.new_only)
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Выбрать кубики и версии
         id: plan
@@ -255,12 +265,20 @@ jobs:
           username: ${{ secrets.NEST_REGISTRY_USER }}
           password: ${{ secrets.NEST_REGISTRY_PASSWORD }}
 
+      - name: Войти в Docker Hub
+        if: env.PUBLISH == 'true' && env.DOCKERHUB_MODE != 'off'
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Опубликовать
         if: env.PUBLISH == 'true'
         run: bash scripts/publish.sh "$RUNNER_TEMP/images"
 
   platform:
-    name: Платформа ${{ matrix.version }}
+    name: Платформа ${{ matrix.version }}${{ matrix.preview && '-preview' || '' }}
     needs: plan
     if: needs.plan.outputs.platform != '[]'
     runs-on: ubuntu-24.04
@@ -278,6 +296,8 @@ jobs:
       LINE: ${{ matrix.line }}
       PUBLISH: ${{ needs.plan.outputs.publish }}
       ONEC_PREVIEW: ${{ inputs.preview }}
+      MATRIX_PREVIEW: ${{ matrix.preview || false }}
+      ONEC_DOWNLOADER: ${{ startsWith(matrix.version, '8.3.') && vars.ONEC_DOWNLOADER || 'yard' }}
     steps:
       - name: Получить код
         uses: actions/checkout@v7
@@ -342,6 +362,14 @@ jobs:
           username: ${{ secrets.NEST_REGISTRY_USER }}
           password: ${{ secrets.NEST_REGISTRY_PASSWORD }}
 
+      - name: Войти в Docker Hub
+        if: env.PUBLISH == 'true' && env.DOCKERHUB_MODE == 'all'
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Опубликовать
         if: env.PUBLISH == 'true'
         run: bash scripts/publish.sh "$RUNNER_TEMP/images" "$VERSION" "$LINE"
@@ -361,6 +389,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.edt) }}
     env:
+      ONEC_DOWNLOADER: ${{ vars.ONEC_DOWNLOADER || 'yard' }}
       VERSION: ${{ matrix.version }}
       LINE: ${{ matrix.line }}
       PUBLISH: ${{ needs.plan.outputs.publish }}
@@ -421,6 +450,14 @@ jobs:
           registry: ${{ steps.registry.outputs.host }}
           username: ${{ secrets.NEST_REGISTRY_USER }}
           password: ${{ secrets.NEST_REGISTRY_PASSWORD }}
+
+      - name: Войти в Docker Hub
+        if: env.PUBLISH == 'true' && env.DOCKERHUB_MODE == 'all'
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Опубликовать
         if: env.PUBLISH == 'true'

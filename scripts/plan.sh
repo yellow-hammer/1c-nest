@@ -54,7 +54,7 @@ affected() {
 		rac-gui/*) cubes+=(vnc) ;;
 		test-utils/*) cubes+=(vrunner ci) ;;
 		web/*) cubes+=(server) ;;
-		sonar-scanner/*) cubes+=(client) ;;
+		sonar-scanner/*) cubes+=(client ci) ;;
 		coverage/* | edt-vrunner/* | edt-mcp/* | edt-desktop/*) cubes+=(edt) ;;
 		postgres/* | executor/*) cubes+=(ci) ;;
 		jenkins/*) echo all; return ;;
@@ -80,7 +80,7 @@ has() {
 
 # Прерванная отправка может оставить произвольную часть тегов, включая алиасы линейки.
 published() {
-	local kind=$1 version=$2 line=$3 prefix name tag ref manifest exact_manifest plugin
+	local kind=$1 version=$2 line=$3 suffix=$4 prefix name tag ref manifest exact_manifest plugin mirror
 	local -a names
 	prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
 	case $kind in
@@ -96,9 +96,16 @@ published() {
 		plugin=$(plugin_version "${name%:*}" "$version")
 		for tag in "$version" "$line"; do
 			[ -n "$tag" ] || continue
-			ref="$prefix/${name%:*}:$tag"
+			ref="$prefix/${name%:*}:$tag$suffix"
 			if [[ $name == *:* ]]; then ref+="${name#*:}"; fi
 			manifest=$(docker manifest inspect "$ref" 2>/dev/null) || return 1
+			if [[ ${DOCKERHUB_MODE:-off} == all ]]; then
+				mirror="docker.io/$DOCKERHUB_NAMESPACE/${ref##*/}"
+				[[ $(docker manifest inspect "$mirror" 2>/dev/null) == "$manifest" ]] || return 1
+				if [[ -n $plugin ]]; then
+					[[ $(docker manifest inspect "${mirror}_$plugin" 2>/dev/null) == "$manifest" ]] || return 1
+				fi
+			fi
 			if [[ -n $plugin ]]; then
 				local pinned
 				pinned=$(docker manifest inspect "${ref}_$plugin" 2>/dev/null) || return 1
@@ -115,7 +122,7 @@ published() {
 
 # $1 - platform или edt, $2 - запрошенное; печатает JSON-массив {version, line}
 resolve() {
-	local kind=$1 requested=$2 exact series item version line result='[]'
+	local kind=$1 requested=$2 exact series item version line suffix result='[]'
 	case $kind in
 	platform) series='^[0-9]+\.[0-9]+\.[0-9]+$'; exact='^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' ;;
 	edt) series='^[0-9]{4}\.[0-9]+$'; exact='^[0-9]{4}\.[0-9]+\.[0-9]+$' ;;
@@ -126,7 +133,17 @@ resolve() {
 	[ "$requested" = - ] && requested=
 	set -f
 	for item in $requested; do
-		if [[ $item =~ $exact ]]; then
+		suffix=
+		if [[ $kind == platform && $item =~ ^8\.5\.4(\.[0-9]+)?$ && ${ONEC_PREVIEW:-} != true ]]; then
+			version=$(docker run --rm -e ONEC_LOGIN -e ONEC_PASSWORD "${DOWNLOADER_IMAGE:?}" matrix platform "$item")
+			if [[ $version == *-preview ]]; then
+				version=${version%-preview}
+				suffix=-preview
+			fi
+			[[ $version =~ $exact && ${version%.*} == 8.5.4 ]] || return 1
+			line=
+			if [[ $item == 8.5.4 ]]; then line=$item; else [[ $item == "$version" ]] || return 1; fi
+		elif [[ $item =~ $exact ]]; then
 			version=$item
 			line=
 		elif [[ $item =~ $series ]]; then
@@ -140,12 +157,14 @@ resolve() {
 			echo "Неверная версия $kind: $item" >&2
 			return 1
 		fi
-		if [ "$new_only" = true ] && published "$kind" "$version" "$line"; then
+		if [ "$new_only" = true ] && published "$kind" "$version" "$line" "$suffix"; then
 			echo "$kind $item: $version уже опубликована" >&2
 			continue
 		fi
-		echo "$kind $item: $version" >&2
-		result=$(jq -c --arg v "$version" --arg l "$line" 'if any(.[]; .version == $v) then map(if .version == $v and $l != "" then .line = $l else . end) else . + [{version: $v, line: $l}] end' <<<"$result")
+		echo "$kind $item: $version$suffix" >&2
+		result=$(jq -c --arg v "$version" --arg l "$line" --arg s "$suffix" '
+			if any(.[]; .version == $v) then map(if .version == $v and $l != "" then .line = $l else . end)
+			else . + [{version: $v, line: $l} + (if $s == "" then {} else {preview:true} end)] end' <<<"$result")
 	done
 	echo "$result"
 }
@@ -193,8 +212,9 @@ workflow_dispatch)
 	else
 		if has helm; then changed=all; fi
 		has ci onescript downloader vrunner && tools=true
-		has server client vnc onescript vrunner || platform=-
-		has edt onescript vnc client || edt=-
+		has server client vnc onescript vrunner downloader || platform=-
+		has edt onescript vnc client downloader || edt=-
+		if has downloader; then changed=all; fi
 	fi
 	;;
 esac

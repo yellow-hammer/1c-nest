@@ -1,5 +1,5 @@
 #!/bin/bash
-# Дистрибутивы 1С с releases.1c.ru через yard.
+# Дистрибутивы 1С с releases.1c.ru через yard или ONEC_DOWNLOADER=oneget.
 #   onec-download latest platform <линейка>    последняя сборка линейки: 8.3.27 -> 8.3.27.2342
 #   onec-download latest edt <линейка>         2026.1 -> 2026.1.3
 #   onec-download platform <версия> <каталог>  установщик setup-full-<версия>-x86_64.run
@@ -47,19 +47,21 @@ credentials() {
 
 # yard не повторяет запросы и завершается с кодом 0, когда ничего не нашёл:
 # итог проверяет команда из первого аргумента.
-# В журнале yard прямые ссылки на файлы дистрибутива: он печатается только при ошибке и без них
+# В журнале могут быть прямые ссылки на файлы дистрибутива.
 attempt() {
-	local check=$1 try output
-	shift
+	local check=$1 tool=$2 try output
+	shift 2
 	output=$(mktemp)
 	for try in 1 2 3; do
-		timeout "${YARD_TIMEOUT:-1800}" yard "$@" >"$output" 2>&1 || true
+		timeout "${YARD_TIMEOUT:-1800}" "$tool" "$@" >"$output" 2>&1 || true
 		if eval "$check"; then
 			rm -f "$output"
 			return 0
 		fi
 		log "Попытка $try не удалась:"
-		tail -20 "$output" | sed -E 's#([a-z]+://)?[^[:space:]"<>]*1c\.ru[^[:space:]"<>]*#<ссылка>#g; s#[a-z]+://[^[:space:]"<>]+#<ссылка>#g' >&2
+		if [[ $tool == yard ]]; then
+			tail -20 "$output" | sed -E 's#([a-z]+://)?[^[:space:]"<>]*1c\.ru[^[:space:]"<>]*#<ссылка>#g; s#[a-z]+://[^[:space:]"<>]+#<ссылка>#g' >&2
+		fi
 		[ "$try" = 3 ] || sleep $((try * 30))
 	done
 	rm -f "$output"
@@ -67,11 +69,15 @@ attempt() {
 }
 
 latest() {
-	local kind=$1 line=$2 app work list version preview=false extra=()
+	local kind=$1 line=$2 app work list version preview=false extra=() filter
+	filter="^$(escape "$line")\\.[0-9]+\$"
 	case $kind in
 	platform)
 		app=$(platform_app "$line")
-		if [ "${ONEC_PREVIEW:-}" = true ]; then
+		if [[ ${3:-} == matrix && ( $line == 8.5.4 || $line == 8.5.4.* ) ]]; then
+			extra+=(--get-beta-versions)
+			if [[ $line == 8.5.4.* ]]; then filter="^$(escape "$line")\$"; fi
+		elif [ "${ONEC_PREVIEW:-}" = true ]; then
 			preview=true
 			extra+=(--get-beta-versions)
 		fi
@@ -81,13 +87,19 @@ latest() {
 	esac
 	work=$(mktemp -d)
 	list="$work/list.json"
-	attempt "[ -s '$list' ]" releases list "${extra[@]}" \
+	attempt "[ -s '$list' ]" yard releases list "${extra[@]}" \
 		--app-filter "$app" \
-		--version-filter "^$(escape "$line")\\.[0-9]+\$" \
+		--version-filter "$filter" \
 		--output-file "$list" ||
 		die "Список версий $line не получен"
 	version=$(jq -r --argjson preview "$preview" '.[] | .["Версии"][] | select($preview or .["Бета"] != true) | .["Версия"]' "$list" |
-		grep -E "^$(escape "$line")\\.[0-9]+\$" | sort -V | tail -1) || version=
+		grep -E "$filter" | sort -V | tail -1) || version=
+	# В матрице новая бета не вытесняет уже вышедшую стабильную сборку.
+	if [[ -z $version && ${3:-} == matrix && $preview == false && ${#extra[@]} -gt 0 ]]; then
+		version=$(jq -r '.[] | .["Версии"][] | select(.["Бета"] == true) | .["Версия"]' "$list" |
+			grep -E "$filter" | sort -V | tail -1) || version=
+		if [[ -n $version ]]; then version+=-preview; fi
+	fi
 	rm -rf "$work"
 	if [ -z "$version" ]; then
 		if [ "$kind" = platform ] && [ "$preview" = false ]; then
@@ -100,18 +112,38 @@ latest() {
 
 # $1 - версия, $2 - фильтр приложения, $3 - фильтр дистрибутива, $4 - маска архива
 download() {
-	local version=$1 app=$2 distr=$3 mask=$4 work check
+	local version=$1 app=$2 distr=$3 mask=$4 work check project
 	shift 4
 	work=$(mktemp -d)
 	check="archive=\$(find '$work' -type f -name '$mask' | head -1); [ -n \"\$archive\" ] && \
 { unzip -tq \"\$archive\" >/dev/null 2>&1 || gzip -t \"\$archive\" 2>/dev/null; } || { rm -rf '$work'/*; false; }"
-	attempt "$check" releases get "$@" \
+	case ${ONEC_DOWNLOADER:-yard} in
+	oneget)
+		# В OneGet 0.6.3 алиас platform указывает только на Platform83.
+		case "$version:$mask" in
+			8.3.*:server64_*) project=platform:linux.full.x64 ;;
+			8.3.*:server32_*) project=platform:linux.full.x32 ;;
+			*:1c_edt_*) project=edt:linux ;;
+			*) die "Для $version используйте ONEC_DOWNLOADER=yard" ;;
+		esac
+		# OneGet пишет собственный журнал в рабочий каталог. Не оставляем его в слое.
+		(
+			cd "$work"
+			export ONEGET_USER="$YARD_RELEASES_USER" ONEGET_PASSWORD="$YARD_RELEASES_PWD"
+			attempt "$check" oneget get --path "$work" "$project@$version"
+		) || die "OneGet не получил дистрибутив $version"
+		;;
+	yard)
+		attempt "$check" yard releases get "$@" \
 		--app-filter "$app" \
 		--version-filter "^$(escape "$version")\$" \
 		--distr-filter "$distr" \
 		--path "$work" \
 		--download-only ||
 		die "Дистрибутив $version не получен"
+		;;
+	*) die "ONEC_DOWNLOADER должен быть yard или oneget" ;;
+	esac
 	find "$work" -type f -name "$mask" | head -1
 }
 
@@ -157,9 +189,9 @@ edt() {
 }
 
 case ${1:-} in
-latest)
+latest | matrix)
 	credentials
-	latest "${2:?вид: platform или edt}" "${3:?линейка}"
+	latest "${2:?вид: platform или edt}" "${3:?линейка}" "$1"
 	;;
 platform | server32)
 	credentials

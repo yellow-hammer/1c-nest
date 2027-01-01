@@ -68,7 +68,7 @@ PROJECT_DIR="$PWD" docker compose run --rm runner infobase init --ibcmd --ibconn
 VNC_PASSWORD_FILE=/path/to/password docker compose --profile desktop up -d --wait
 ```
 
-Откройте [рабочий стол](http://127.0.0.1:6080/). В терминале можно запустить `1cv8 DESIGNER` или `1cv8c ENTERPRISE` с параметрами подключения. Закрытие терминала завершает работу контейнера. Другой локальный порт задаётся через `NOVNC_PORT`. Отдельный порт 5900 снаружи не требуется. Чтобы остановить все профили, сохранив данные, выполните `docker compose --profile '*' down`.
+Откройте [рабочий стол](http://127.0.0.1:6080/). При старте контейнера откроется окно выбора базы 1С. В Compose задайте `ONEC_VNC_APP=1cv8c` для тонкого клиента или `ONEC_VNC_APP=xterm` для терминала. В Helm настройка называется `desktop.app`. В `client-vnc` закрытие приложения останавливает контейнер. В XFCE рабочий стол остаётся доступен. Явная команда вроде `1c-nest-display 1cv8 DESIGNER /F/workspace/ib` заменяет автозапуск в `client-vnc`. Другой локальный порт задаётся через `NOVNC_PORT`. Отдельный порт 5900 снаружи не требуется. Чтобы остановить все профили, сохранив данные, выполните `docker compose --profile '*' down`.
 
 ### Стенд с PostgreSQL и Apache
 
