@@ -16,7 +16,11 @@ SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 RUN <<'EOF'
 export OSCRIPTBIN=/usr/local/libexec/1c-nest
 mkdir -p "$OSCRIPTBIN"
-opm install "vanessa-runner@$VRUNNER_VERSION"
+for attempt in 1 2 3; do
+    timeout 600 opm install "vanessa-runner@$VRUNNER_VERSION" && break
+    [ "$attempt" != 3 ] || exit 1
+    sleep 15
+done
 # В хабе эта сборка помечена SNAPSHOT. Берём релиз с проверкой контрольной суммы.
 curl --retry 3 -fsSL "https://github.com/vanessa-opensource/add/releases/download/v$ADD_VERSION/add-$ADD_VERSION.ospx" -o /tmp/add.ospx
 echo "$ADD_SHA256  /tmp/add.ospx" | sha256sum -c -
