@@ -160,6 +160,26 @@ services:
       - ./private/default.vrd:/config/default.vrd:ro
 ```
 
+### Две публикации Apache
+
+Выполните `ONEC_WEB_MODE=dual docker compose --profile stack up -d --wait`. Один Apache обслуживает веб-клиент на `/client/` и вторую публикацию на `/api/`. Без этого режима остаётся `/base/`. Обе публикации по умолчанию обращаются к `ONEC_IB`. Для другой базы задайте `ONEC_API_IB`.
+
+Чтобы ограничить набор сервисов, подключите отдельные VRD с соответствующими путями `base="/client"` и `base="/api"`. Имя пути само по себе не отключает веб-клиент и не создаёт HTTP-сервисы в конфигурации. Файлы с учётными данными храните вне Git.
+
+```yaml
+services:
+  web:
+    environment:
+      ONEC_WEB_MODE: dual
+      ONEC_VRD_FILE: /config/client.vrd
+      ONEC_API_VRD_FILE: /config/api.vrd
+    volumes:
+      - ./private/client.vrd:/config/client.vrd:ro
+      - ./private/api.vrd:/config/api.vrd:ro
+```
+
+Для Helm включите `web.enabled=true,web.mode=dual`. Отдельную базу задаёт `web.apiInfobase`, имена двух Secret с ключом `default.vrd` задают `web.vrdSecret` и `web.apiVrdSecret`.
+
 ## Helm
 
 [Чарт](helm/1c-nest) по умолчанию ставит только сервер 1С и headless Service. Включайте [компоненты](helm/1c-nest/values.yaml) по необходимости. Подготовьте существующий Secret `ghcr` по инструкции ниже. Для PostgreSQL нужен Secret со значением `password`, для рабочего стола нужен другой Secret с таким же именем поля.

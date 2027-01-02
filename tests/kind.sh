@@ -42,6 +42,9 @@ if [[ $group == chart ]]; then
 else
 	python3 -B tests/catalog.py select <"${2:?Список образов}" >"$tmp/selected"
 	[[ -s $tmp/selected ]]
+	if [[ $group == platform ]] && grep -Fxq "$IMAGE_PREFIX/jenkins:$ONEC_VERSION-full" "$2"; then
+		echo "jenkins $ONEC_VERSION-full job -" >>"$tmp/selected"
+	fi
 	while read -r role tag _; do images+=("$IMAGE_PREFIX/$role:$tag"); done <"$tmp/selected"
 fi
 case "$group" in
@@ -93,7 +96,7 @@ fi
 release=(demo deploy/helm/1c-nest --wait --timeout 8m
 	--set-string "registry=$IMAGE_PREFIX,platform=$ONEC_VERSION" --set pullPolicy=Never --set-json 'imagePullSecrets=[]'
 	--set 'postgres.enabled=true,postgres.existingSecret=pg,bootstrap.enabled=true,storage.enabled=true'
-	--set 'web.enabled=true,desktop.enabled=true,desktop.admin=true,desktop.existingSecret=vnc')
+	--set 'web.enabled=true,web.mode=dual,desktop.enabled=true,desktop.admin=true,desktop.existingSecret=vnc')
 helm install "${release[@]}"
 kubectl get pods,svc,pvc
 helm test demo --logs --timeout 6m
@@ -105,6 +108,8 @@ echo "В базе demo таблиц: $tables"
 "${sql[@]}" 'create table keep_this as select 42 as value'
 helm upgrade "${release[@]}"
 "${sql[@]}" 'select value from keep_this' | grep -Fx 42
-kubectl exec deploy/demo-onec-web -- curl -m 90 -fsS -o /dev/null -w 'HTTP /base/ %{http_code}\n' http://127.0.0.1:8080/base/
+for path in client api; do
+	kubectl exec deploy/demo-onec-web -- curl -m 90 -fsS -o /dev/null -w "HTTP /$path/ %{http_code}\n" "http://127.0.0.1:8080/$path/"
+done
 kubectl exec deploy/demo-onec-desktop -- curl -m 10 -fsS -o /dev/null -w 'noVNC %{http_code}\n' http://127.0.0.1:6080/
 helm uninstall demo --wait

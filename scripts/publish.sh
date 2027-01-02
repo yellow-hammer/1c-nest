@@ -12,14 +12,16 @@ if [ "${ONEC_PREVIEW:-}" = true ]; then
 	echo 'Проверочные сборки с ONEC_PREVIEW=true не публикуются' >&2
 	exit 1
 fi
-if [ "${GITHUB_REF:-}" != refs/heads/main ] || [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
-	echo 'Публикация разрешена только из main' >&2
+if [[ ${GITHUB_EVENT_NAME:-} == pull_request || ( ${GITHUB_REF:-} != refs/heads/main && ${GITHUB_REF:-} != refs/tags/nest/* ) ]]; then
+	echo 'Публикация разрешена только из main или по тегу выпуска' >&2
 	exit 1
 fi
 # shellcheck source=scripts/registry.sh
 source "$(dirname "$0")/registry.sh"
 # shellcheck source=scripts/compat.sh
 source "$(dirname "$0")/compat.sh"
+# shellcheck source=scripts/release.sh
+source "$(dirname "$0")/release.sh"
 check_registry "$GITHUB_EVENT_NAME" "$GITHUB_REF"
 list=${1:?файл со списком образов}
 version=${2:-}
@@ -27,6 +29,17 @@ line=${3:-}
 public=' onescript downloader ci '
 mapfile -t images <"$list"
 [ "${#images[@]}" -gt 0 ] || exit 1
+if [[ $GITHUB_REF == refs/tags/* ]]; then
+	[[ $GITHUB_EVENT_NAME == push && -z $line && ${#images[@]} == 1 ]] || exit 1
+	release_from_main "$GITHUB_REF"
+	release_plan "$GITHUB_REF"
+	[[ ${images[0]##*/} == "$release" ]] || exit 1
+	if [[ $GITHUB_REF == *-preview* ]]; then
+		[[ ${MATRIX_PREVIEW:-} == true ]] || exit 1
+	else
+		[[ ${MATRIX_PREVIEW:-} != true ]] || exit 1
+	fi
+fi
 for image in "${images[@]}"; do
 	[[ $image == "ghcr.io/${GITHUB_REPOSITORY,,}/"* && ${image#ghcr.io/*/*/} =~ ^[a-z0-9-]+:[a-zA-Z0-9._-]+$ ]] || { echo "Чужой реестр или пакет: $image" >&2; exit 1; }
 	if [ -n "$line" ]; then

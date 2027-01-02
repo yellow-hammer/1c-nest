@@ -13,7 +13,7 @@ spec:
     seccompProfile: {type: RuntimeDefault}
   containers:
     - name: jnlp
-      image: ghcr.io/yellow-hammer/1c-nest/jenkins:2026.1-edt
+      image: ghcr.io/yellow-hammer/1c-nest/jenkins:8.3.27-full
       args: ["inbound"]
       workingDir: /home/jenkins/agent
       securityContext:

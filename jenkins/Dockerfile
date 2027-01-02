@@ -28,4 +28,10 @@ COPY --from=coverage /opt/coverage /opt/coverage
 COPY --from=coverage /opt/debug /opt/debug
 ENV EDT_LOCATION=/opt/debug PATH=/opt/coverage/bin:${PATH}
 
+FROM with-coverage AS full
+# Графические сеансы CI по умолчанию изолированы. noVNC включается отдельно.
+ENV ONEC_NEST_VNC=0 ONEC_AGENT_FULL=1
+RUN test -s "$VANESSA_AUTOMATION" && command -v 1cv8 && command -v x11vnc \
+ && vrunner --version && Coverage41C --help
+
 FROM agent AS standalone

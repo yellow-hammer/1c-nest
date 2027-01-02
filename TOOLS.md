@@ -40,6 +40,8 @@ docker run --rm -v "$PWD:/workspace" 1c-nest/executor:3.0.2.2 --help
 
 ## EDT и анализ кода
 
+Для выбора сканера независимо от версии платформы задайте `SONAR_SCANNER_VERSION` из [тегов SonarSource](https://hub.docker.com/r/sonarsource/sonar-scanner-cli/tags). Например, `make sonar-scanner VERSION=8.3.27.2490 SONAR_SCANNER_VERSION=12.5.0.4351_8.5.0` создаёт `1c-nest/sonar-scanner:8.3.27.2490-scanner-12.5.0.4351_8.5.0`. Без параметра сохраняются сканер `12.1.0.3233_8.0.1` и привычный тег платформы. Для этих двух версий зафиксирован digest. Остальные числовые теги берутся из репозитория SonarSource. В обоих вариантах JDK 25 и справка BSL берутся отдельно.
+
 В теге `edt-vrunner` и `coverage` указана версия EDT. Для SonarScanner выбирается версия платформы, из которой берутся файлы справки `shcntx` и `shlang`.
 
 ```bash
@@ -136,9 +138,12 @@ docker run --rm -v "$PWD:/workspace" "$repo/jdk:21" javac -version
 |---|---|
 | `jenkins:2.2.1` | OneScript, yard, gitsync, Git LFS |
 | `jenkins:8.3.27-vrunner` | Платформа, Xvfb и vanessa-runner |
+| `jenkins:8.3.27-full` | Платформа, OneScript, vanessa-runner, Packman, Deployka, Vanessa Automation, Xvfb, noVNC и Coverage41C |
 | `jenkins:2026.1-edt` | EDT, vanessa-runner, Coverage41C и библиотеки отладчика |
 
-Для автоматического перезапуска клиента Swarm добавьте к любому из трёх тегов `-s6`. Например, `jenkins:8.3.27-vrunner-s6` запускает `/init` от root, служба с помощью `s6-setuidgid` запускает Java от UID 10001. Передайте `JENKINS_URL`, `JENKINS_USER` и файл `JENKINS_SECRET_FILE`. Агенты без этого суффикса сохраняют прежний запуск.
+Для автоматического перезапуска клиента Swarm добавьте к любому из тегов `-s6`. Например, `jenkins:8.3.27-full-s6` запускает `/init` от root, служба с помощью `s6-setuidgid` запускает агент от UID 10001. Передайте `JENKINS_URL`, `JENKINS_USER` и файл `JENKINS_SECRET_FILE`. Агенты без этого суффикса сохраняют прежний запуск.
+
+Для полного агента выполните `make jenkins-full VERSION=8.3.27.2490`. Из EDT нужны лишь библиотеки отладчика. Сборка ищет `edt:2026.1.3` в вашем реестре, при отсутствии использует установщик. Локально можно указать `EDT_IMAGE` или каталог `EDT_DISTR` с распакованным дистрибутивом. В общей сборке платформы полный агент включается через `BUILD_JENKINS_FULL=true`, в Actions он включён. Для наблюдения за тестами передайте `ONEC_NEST_VNC=1` и `VNC_PASSWORD_FILE` с файлом из Secret, доступным UID 10001. Пробросьте 6080 на localhost. По умолчанию порт закрыт.
 
 В Kubernetes используйте [шаблон Pod](deploy/jenkins/pod.yaml) с контейнером `jnlp`. Входящему агенту нужны `JENKINS_URL`, `JENKINS_AGENT_NAME` и `JENKINS_SECRET` либо файл `JENKINS_SECRET_FILE`. Запуск с WebSocket выполняет команда `inbound -webSocket`.
 

@@ -76,6 +76,8 @@ services:
       init: {condition: service_completed_successfully, required: false}
     image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/web:${ONEC_VERSION:-8.3.27}
     environment:
+      ONEC_WEB_MODE: ${ONEC_WEB_MODE:-base}
+      ONEC_API_IB: ${ONEC_API_IB:-}
       ONEC_CLUSTER: ${ONEC_CLUSTER:-cluster}
       ONEC_IB: ${ONEC_IB:-demo}
     ports: ["127.0.0.1:${ONEC_HTTP_PORT:-8080}:8080"]

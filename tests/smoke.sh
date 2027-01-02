@@ -311,10 +311,25 @@ for image in "${images[@]}"; do
 		if [[ $tag == *-edt ]]; then
 			expect "$image: EDT и покрытие" 'Usage: Coverage41C' --entrypoint bash "$image" -ec \
 				'1cedtcli -version && vrunner --version && Coverage41C --help'
+		elif [[ $tag == *-full ]]; then
+			expect "$image: 1С, VA, скриншот, noVNC и Coverage41C от jenkins" '^full ok$' \
+				--network none -e ONEC_NEST_VNC=1 -e VNC_PASSWORD_FILE=/etc/hostname \
+				--entrypoint 1c-nest-display "$image" bash -ec '
+				test "$(id -u)" = 10001
+				test -s "$VANESSA_AUTOMATION"
+				test -d "$EDT_LOCATION"
+				vrunner --version
+				ibcmd infobase create --db-path=/tmp/test-ib
+				test -s /tmp/test-ib/1Cv8.1CD
+				Coverage41C --help
+				nircmd savescreenshot /tmp/screen.png
+				test -s /tmp/screen.png
+				curl -fsS -o /dev/null http://127.0.0.1:6080/vnc.html
+				echo "full ok"'
 		fi
 		;;
 	web)
-		for mode in base storage; do
+		for mode in base dual storage; do
 			serves "$image: Apache, $mode" '^ready$' 'curl -fsS http://127.0.0.1:8080/health' \
 				-e ONEC_WEB_MODE="$mode" "$image"
 		done ;;

@@ -1,5 +1,11 @@
 {{- if .Values.web.enabled }}
 {{- $name := include "nest.name" . }}
+{{- if not (has .Values.web.mode (list "base" "dual")) }}
+{{- fail "web.mode должен быть base или dual" }}
+{{- end }}
+{{- if and .Values.web.apiVrdSecret (ne .Values.web.mode "dual") }}
+{{- fail "Для web.apiVrdSecret нужен web.mode=dual" }}
+{{- end }}
 {{- if not (or .Values.cluster.enabled .Values.web.externalCluster .Values.web.vrdSecret) }}
 {{- fail "Включите cluster.enabled или задайте web.externalCluster / web.vrdSecret" }}
 {{- end }}
@@ -34,14 +40,34 @@ spec:
           readinessProbe:
             httpGet: {path: /health, port: http}
           env:
+            - {name: ONEC_WEB_MODE, value: {{ .Values.web.mode | quote }}}
+            - {name: ONEC_API_IB, value: {{ .Values.web.apiInfobase | quote }}}
             - {name: ONEC_CLUSTER, value: {{ default (printf "%s-cluster-0" $name) .Values.web.externalCluster | quote }}}
             - {name: ONEC_IB, value: {{ .Values.bootstrap.infobase | quote }}}
           {{- if .Values.web.vrdSecret }}
             - {name: ONEC_VRD_FILE, value: /config/default.vrd}
-          volumeMounts: [{name: publication, mountPath: /config, readOnly: true}]
+          {{- end }}
+          {{- if .Values.web.apiVrdSecret }}
+            - {name: ONEC_API_VRD_FILE, value: /config-api/default.vrd}
+          {{- end }}
+          {{- if or .Values.web.vrdSecret .Values.web.apiVrdSecret }}
+          volumeMounts:
+          {{- if .Values.web.vrdSecret }}
+            - {name: publication, mountPath: /config, readOnly: true}
+          {{- end }}
+          {{- if .Values.web.apiVrdSecret }}
+            - {name: publication-api, mountPath: /config-api, readOnly: true}
+          {{- end }}
       volumes:
+          {{- if .Values.web.apiVrdSecret }}
+        - name: publication-api
+          secret:
+            secretName: {{ .Values.web.apiVrdSecret }}
+          {{- end }}
+          {{- if .Values.web.vrdSecret }}
         - name: publication
           secret:
             secretName: {{ .Values.web.vrdSecret }}
+          {{- end }}
           {{- end }}
 {{- end }}

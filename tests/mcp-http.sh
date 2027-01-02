@@ -18,6 +18,7 @@ cat /proc/sys/kernel/random/uuid >"$MCP_TOKEN_FILE"
 chmod 0444 "$MCP_TOKEN_FILE"
 docker build -q -t "$IMAGE_PREFIX/mcp-http:1" mcp-http
 for MCP_IMAGE in edt-mcp edt-codepilot; do
+	if [[ -n ${RELEASE_TARGET:-} && $RELEASE_TARGET != "$MCP_IMAGE:$VERSION" ]]; then continue; fi
 	"${stack[@]}" up -d --wait --wait-timeout 480 --pull never
 	addr=$("${stack[@]}" port http 8765)
 	python3 -B tests/mcp-http.py "${addr##*:}" "$MCP_TOKEN_FILE"

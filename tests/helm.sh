@@ -8,7 +8,7 @@ schema=(docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary)
 "${helm[@]}" template test "$chart" \
 	--set postgres.enabled=true,postgres.existingSecret=pg,bootstrap.enabled=true \
 	--set storage.enabled=true,desktop.enabled=true,desktop.admin=true,desktop.existingSecret=vnc \
-	--set web.enabled=true,web.vrdSecret=web,cluster.licenseSecret=licenses,test.runnerSuffix=-vrunner2-vnc |
+	--set web.enabled=true,web.mode=dual,web.vrdSecret=web,web.apiVrdSecret=api,cluster.licenseSecret=licenses,test.runnerSuffix=-vrunner2-vnc |
 	"${schema[@]}"
 "${helm[@]}" template test "$chart" --set test.runnerSuffix=-vrunner2-vnc | grep -F 'vrunner init-dev --ibcmd'
 for flag in postgres.enabled desktop.enabled bootstrap.enabled; do

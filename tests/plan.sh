@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 export PATH="$temp:$PATH" DOWNLOADER_IMAGE=test GITHUB_REPOSITORY=org/1c-nest
-unset DOCKERHUB_MODE DOCKERHUB_NAMESPACE MATRIX_PREVIEW
+unset DOCKERHUB_MODE DOCKERHUB_NAMESPACE MATRIX_PREVIEW RELEASE_TARGET SONAR_SCANNER_VERSION BUILD_JENKINS_FULL
 export EVENT=workflow_dispatch REF=refs/heads/main PUBLISH=true EDT=- PLATFORM='8.3.27.15 8.3.27'
 export GITHUB_OUTPUT="$temp/output"
 cat > "$temp/docker" <<'STUB'
@@ -81,6 +81,20 @@ if EXTERNAL=true NEST_REGISTRY=localhost:5000/team NEW_ONLY=true plan; then exit
 if EXTERNAL=true NEST_REGISTRY=localhost:5000/team EVENT=pull_request plan; then exit 1; fi
 
 export IMAGE_PREFIX=local DISTR="$temp"
+make --no-print-directory all VERSION=8.3.27.15 >"$temp/default"
+diff -u - "$temp/default" <<'TAGS'
+local/server:8.3.27.15
+local/platform:8.3.27.15
+local/thin-client:8.3.27.15
+local/web:8.3.27.15
+TAGS
+ONEC_VERSION=8.3.27.15 make --no-print-directory all | diff -u "$temp/default" -
+make --no-print-directory sonar-scanner VERSION=8.3.27.15 SONAR_SCANNER_VERSION=12.5.0.4351_8.5.0 |
+	grep -Fx local/sonar-scanner:8.3.27.15-scanner-12.5.0.4351_8.5.0
+if SONAR_SCANNER_VERSION=latest bash scripts/build.sh component sonar-scanner 8.3.27.15; then exit 1; fi
+SONAR_SCANNER_VERSION=12.5.0.4351_8.5.0 PLATFORM=8.3.27.15 plan
+grep -Fx 'release=sonar-scanner:8.3.27.15-scanner-12.5.0.4351_8.5.0' "$GITHUB_OUTPUT"
+if SONAR_SCANNER_VERSION=latest PLATFORM=8.3.27.15 plan; then exit 1; fi
 make --no-print-directory client-xfce sonar-scanner VERSION=8.3.27.15 >"$temp/make"
 diff -u - "$temp/make" <<'TAGS'
 local/platform:8.3.27.15
@@ -103,8 +117,10 @@ CHANGED=client bash scripts/build.sh platform 8.3.27.15 >"$temp/tags"
 grep -Fx local/platform:8.3.27.15 "$temp/tags"
 if GITHUB_REF=refs/pull/42/merge bash scripts/publish.sh "$temp/tags"; then exit 1; fi
 
-CHANGED=all bash scripts/build.sh platform 8.3.27.15 >"$temp/all"
-[ "$(wc -l <"$temp/all")" -eq 16 ]
+CHANGED=all BUILD_JENKINS_FULL=true bash scripts/build.sh platform 8.3.27.15 >"$temp/all"
+[ "$(wc -l <"$temp/all")" -eq 18 ]
+grep -Fx local/jenkins:8.3.27.15-full "$temp/all"
+grep -Fx local/jenkins:8.3.27.15-full-s6 "$temp/all"
 grep -Fx local/gitsync:8.3.27.15 "$temp/all"
 grep -Fx local/jenkins:8.3.27.15-vrunner-s6 "$temp/all"
 grep -Fx local/jenkins:8.3.27.15-vrunner "$temp/all"
@@ -160,6 +176,53 @@ echo "${STATUS:-403}"
 STUB
 printf '#!/bin/sh\nexit 0\n' >"$temp/sleep"
 chmod +x "$temp/curl" "$temp/sleep"
+(
+	# Настоящие локальные Git-теги, без отправки в origin. Команды Docker пишет заглушка.
+	export GIT_DIR="$temp/refs.git" GIT_AUTHOR_NAME=CI GIT_COMMITTER_NAME=CI
+	export GIT_AUTHOR_EMAIL=ci@example.org GIT_COMMITTER_EMAIL=ci@example.org
+	git init -q --bare -b main "$GIT_DIR"
+	tree=$(git mktree </dev/null)
+	sha=$(git commit-tree "$tree" -m test)
+	git update-ref refs/heads/main "$sha"
+	git update-ref refs/remotes/origin/main "$sha"
+	export EVENT=push
+	# Для каждого варианта сборки план и фильтр должны выбрать только этот образ.
+	while read -r ref; do
+		target=${ref#local/}
+		tag=nest/${target/:/\/}
+		git tag "$tag" "$sha"
+		REF="refs/tags/$tag" plan >/dev/null
+		grep -Fxq "release=$target" "$GITHUB_OUTPUT"
+		grep -Fxq 'publish=true' "$GITHUB_OUTPUT"
+		if grep -Fxq 'tools=true' "$GITHUB_OUTPUT"; then args=(tools)
+		elif grep -Fxq 'edt=[]' "$GITHUB_OUTPUT"; then args=(platform 8.3.27.15)
+		else args=(edt 2026.1.3); fi
+		RELEASE_TARGET=$target EXECUTOR_DISTR="$temp" bash scripts/build.sh "${args[@]}" >"$temp/single"
+		diff -u <(echo "$ref") "$temp/single"
+	done <"$temp/images"
+	git tag nest/sonar-scanner/8.3.27.15-scanner-12.5.0.4351_8.5.0 "$sha"
+	REF=refs/tags/nest/sonar-scanner/8.3.27.15-scanner-12.5.0.4351_8.5.0 plan
+	grep -Fxq 'release=sonar-scanner:8.3.27.15-scanner-12.5.0.4351_8.5.0' "$GITHUB_OUTPUT"
+	RELEASE_TARGET=sonar-scanner:8.3.27.15-scanner-12.5.0.4351_8.5.0 bash scripts/build.sh platform 8.3.27.15 |
+		grep -Fx local/sonar-scanner:8.3.27.15-scanner-12.5.0.4351_8.5.0
+	export GITHUB_REF=refs/tags/nest/platform/8.3.27.15
+	echo 'ghcr.io/org/1c-nest/platform:8.3.27.15' >"$temp/single"
+	: >"$PUSH_LOG"
+	bash scripts/publish.sh "$temp/single" 8.3.27.15
+	grep -Fxq 'push -q ghcr.io/org/1c-nest/platform:8.3.27.15' "$PUSH_LOG"
+	if bash scripts/publish.sh "$temp/single" 8.3.27.15 8.3.27; then exit 1; fi
+	if GITHUB_REF=refs/tags/nest/web/8.3.27.15 bash scripts/publish.sh "$temp/single"; then exit 1; fi
+	git tag -a nest/vrunner/8.5.4.2145-preview-vnc -m preview "$sha"
+	REF=refs/tags/nest/vrunner/8.5.4.2145-preview-vnc RELEASE=8.5.4.2145-preview plan
+	grep -Fq '"preview":true' "$GITHUB_OUTPUT"
+	for bad in platform/8.3.27 unknown/8.3.27.15 jdk/latest platform/8.5.4.2145; do
+		git tag "nest/$bad" "$sha"
+		if REF="refs/tags/nest/$bad" RELEASE=8.5.4.2145-preview plan; then exit 1; fi
+	done
+	git update-ref refs/remotes/origin/main "$(git commit-tree "$tree" -p "$sha" -m other)"
+	if REF=$GITHUB_REF plan || bash scripts/publish.sh "$temp/single"; then exit 1; fi
+	rm "$PUSH_LOG"
+)
 if bash scripts/publish.sh "$temp/tags"; then exit 1; fi
 [ ! -e "$PUSH_LOG" ]
 repo=ghcr.io/org/1c-nest/vrunner

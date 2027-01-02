@@ -28,6 +28,10 @@ on:
         type: choice
         options: [inherit, 'off', public, all]
         default: inherit
+      sonar_scanner_version:
+        description: 'Только SonarScanner. Укажите тег SonarSource и полную версию в platform'
+        type: string
+        default: ''
       external:
         description: 'Вместо GHCR опубликовать в приватный NEST_REGISTRY (только main с publish=true)'
         type: boolean
@@ -40,6 +44,7 @@ on:
     - cron: '0 3 * * 1'
   push:
     branches: [main]
+    tags: ['nest/*/*']
     paths:
       - 'tests/catalog.py'
       - 'tests/kind.sh'
@@ -124,7 +129,7 @@ permissions: {}
 env:
   EXTERNAL: ${{ inputs.external }}
   DOCKERHUB_MODE: >-
-    ${{ github.ref == 'refs/heads/main' && !inputs.external &&
+    ${{ (github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/nest/'))) && !inputs.external &&
         (github.event_name != 'workflow_dispatch' || inputs.publish) &&
         (inputs.dockerhub != 'inherit' && inputs.dockerhub || vars.DOCKERHUB_MODE) || 'off' }}
   DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
@@ -133,14 +138,16 @@ env:
   TEST_UTILS_EXTRA_PACKAGES: ${{ vars.TEST_UTILS_EXTRA_PACKAGES }}
 
 concurrency:
-  group: images-${{ github.event_name == 'pull_request' && github.ref || github.ref != 'refs/heads/main' && github.run_id || 'publish' }}
+  group: images-${{ github.event_name == 'pull_request' && github.ref || github.ref_type == 'tag' && github.ref || github.ref != 'refs/heads/main' && github.run_id || 'publish' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
     name: План
     # Без секретов организации дистрибутивы не скачать: запросы из форков не собираются
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    if: >-
+      !github.event.deleted &&
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -153,12 +160,21 @@ jobs:
       platform: ${{ steps.plan.outputs.platform }}
       edt: ${{ steps.plan.outputs.edt }}
       publish: ${{ steps.plan.outputs.publish }}
+      release: ${{ steps.plan.outputs.release }}
     steps:
       - name: Получить код
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Проверить тег и коммит main до сборки
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          source scripts/compat.sh
+          source scripts/release.sh
+          release_from_main "$GITHUB_REF"
+          release_plan "$GITHUB_REF"
 
       - uses: ./.github/actions/cache-onescript
 
@@ -204,6 +220,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           PLATFORM: ${{ inputs.platform }}
+          SONAR_SCANNER_VERSION: ${{ inputs.sonar_scanner_version }}
           ONEC_PREVIEW: ${{ inputs.preview }}
           EDT: ${{ inputs.edt }}
           TOOLS: ${{ inputs.tools }}
@@ -228,10 +245,12 @@ jobs:
       packages: write
     env:
       PUBLISH: ${{ needs.plan.outputs.publish }}
+      RELEASE_TARGET: ${{ needs.plan.outputs.release }}
     steps:
       - name: Получить код
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: ./.github/actions/cache-onescript
@@ -261,6 +280,7 @@ jobs:
         run: bash tests/smoke.sh "$RUNNER_TEMP/images"
 
       - name: Проверить инструменты в Kubernetes
+        if: env.RELEASE_TARGET == ''
         run: bash tests/kind.sh tools "$RUNNER_TEMP/images"
 
       - name: Войти в ghcr.io
@@ -311,11 +331,14 @@ jobs:
       PUBLISH: ${{ needs.plan.outputs.publish }}
       ONEC_PREVIEW: ${{ inputs.preview }}
       MATRIX_PREVIEW: ${{ matrix.preview || false }}
+      RELEASE_TARGET: ${{ needs.plan.outputs.release }}
+      BUILD_JENKINS_FULL: 'true'
       ONEC_DOWNLOADER: ${{ startsWith(matrix.version, '8.3.') && vars.ONEC_DOWNLOADER || 'yard' }}
     steps:
       - name: Получить код
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: ./.github/actions/cache-onescript
@@ -347,6 +370,9 @@ jobs:
           ONEC_PASSWORD: ${{ secrets.ONEC_PASSWORD }}
         run: |
           bash scripts/build.sh platform "$VERSION" > "$RUNNER_TEMP/images"
+          if [[ $VERSION == 8.3.27.* && -z $RELEASE_TARGET && " $CHANGED " == *' all '* ]]; then
+            SONAR_SCANNER_VERSION=12.5.0.4351_8.5.0 bash scripts/build.sh component sonar-scanner "$VERSION" >> "$RUNNER_TEMP/images"
+          fi
           docker builder prune -af > /dev/null
           docker image ls "$IMAGE_PREFIX/*"
           while read -r image; do
@@ -404,6 +430,7 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.edt) }}
     env:
       ONEC_DOWNLOADER: ${{ vars.ONEC_DOWNLOADER || 'yard' }}
+      RELEASE_TARGET: ${{ needs.plan.outputs.release }}
       VERSION: ${{ matrix.version }}
       LINE: ${{ matrix.line }}
       PUBLISH: ${{ needs.plan.outputs.publish }}
@@ -411,6 +438,7 @@ jobs:
       - name: Получить код
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Параметры образов
@@ -445,12 +473,12 @@ jobs:
 
       - name: Проверить HTTP, авторизацию и список инструментов MCP
         run: |
-          if grep -q '/edt-mcp:' "$RUNNER_TEMP/images"; then
+          if grep -Eq '/edt-(mcp|codepilot):' "$RUNNER_TEMP/images"; then
             bash tests/mcp-http.sh
           fi
 
       - name: Проверить EDT и защищённый HTTP MCP в Kubernetes
-        if: startsWith(matrix.version, '2026.1.')
+        if: startsWith(matrix.version, '2026.1.') && env.RELEASE_TARGET == ''
         run: bash tests/kind.sh edt "$RUNNER_TEMP/images"
 
       - name: Войти в ghcr.io

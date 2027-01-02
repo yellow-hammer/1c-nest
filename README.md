@@ -67,7 +67,7 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/vrunner:8.3.2
 | [edt-vrunner:2026.1](edt-vrunner/Dockerfile) | EDT CLI, OneScript 2 и vanessa-runner 3 |
 | [coverage:2026.1](coverage/Dockerfile) | Coverage41C 2.8.0, Java 21, отладочные библиотеки EDT |
 | [edt-mcp:2026.1](edt-mcp/Dockerfile), [edt-codepilot:2026.1](edt-mcp/plugins.lock) | Два раздельных MCP-сервера для EDT 2025.2 (с 2025.2.3) и 2026.1. Подключение по stdio или через [HTTP](TOOLS.md#http-для-mcp) |
-| [jenkins](jenkins/Dockerfile) | Входящий агент для Kubernetes и Swarm-клиент. Теги `2.2.1`, `8.3.27-vrunner`, `2026.1-edt` и их варианты с суффиксом `-s6` для Swarm |
+| [jenkins](jenkins/Dockerfile) | Входящий агент для Kubernetes и Swarm-клиент. Теги `2.2.1`, `8.3.27-vrunner`, `8.3.27-full`, `2026.1-edt` и их варианты с суффиксом `-s6` для Swarm |
 
 В [примерах запуска](TOOLS.md) показаны анализ кода, отладка, MCP и Jenkins. Для кластера, сервера хранилища, PostgreSQL, Apache и рабочего стола доступен [Helm-чарт](deploy/helm/1c-nest).
 
@@ -120,6 +120,10 @@ docker run --rm -v "$PWD:/workspace" ghcr.io/yellow-hammer/1c-nest/edt:2026.1 \
 
 ```bash
 make check
+# Сервер (кластер и хранилище), два клиента и Apache. По умолчанию ONEC_VERSION или 8.3.27.2490.
+make all VERSION=8.3.27.2490
+make jenkins-full VERSION=8.3.27.2490
+make sonar-scanner VERSION=8.3.27.2490 SONAR_SCANNER_VERSION=12.5.0.4351_8.5.0
 make server VERSION=8.3.27.2342 DISTR="$PWD/distr"
 make client-vnc sonar-scanner VERSION=8.3.27.2342 ONEC_DOWNLOADER=oneget
 make edt VERSION=2026.1.3

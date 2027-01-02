@@ -22,6 +22,9 @@ storage:
   size: 5Gi
 web:
   enabled: false
+  mode: base
+  apiInfobase: ""
+  apiVrdSecret: ""
   externalCluster: ""
   vrdSecret: ""
 desktop:

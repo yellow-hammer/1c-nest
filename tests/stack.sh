@@ -11,6 +11,7 @@ stack=(docker compose --project-name "$project" -f compose.yaml)
 endpoint=cluster
 if [[ ${SEPARATE_RAS:-0} == 1 ]]; then
 	export RAS_HOST_PORT=0
+	export ONEC_WEB_MODE=dual
 	stack+=(-f deploy/compose.ras.yaml -f deploy/compose.config.yaml)
 	endpoint=ras
 fi
@@ -49,7 +50,11 @@ echo "В базе demo таблиц: $tables"
 # Apache должен обработать запрос модулем 1С и не отдать XML-дескриптор как файл.
 # shellcheck disable=SC2016 # переменные раскрываются в контейнере
 "${stack[@]}" exec -T web sh -ec '
-	code=$(curl -sS -m 90 -o /tmp/page -w "%{http_code}" http://127.0.0.1:8080/base/)
-	echo "HTTP /base/ $code"
-	case "$code" in 200|30[1278]|401) ;; *) exit 1 ;; esac
-	if grep -q "virtual-resource-system" /tmp/page; then exit 1; fi'
+	paths=base
+	if [ "$ONEC_WEB_MODE" = dual ]; then paths="client api"; fi
+	for path in $paths; do
+		code=$(curl -sS -m 90 -o /tmp/page -w "%{http_code}" "http://127.0.0.1:8080/$path/")
+		echo "HTTP /$path/ $code"
+		case "$code" in 200|30[1278]|401) ;; *) exit 1 ;; esac
+		if grep -q "virtual-resource-system" /tmp/page; then exit 1; fi
+	done'
