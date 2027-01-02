@@ -312,28 +312,29 @@ for image in "${images[@]}"; do
 			expect "$image: EDT и покрытие" 'Usage: Coverage41C' --entrypoint bash "$image" -ec \
 				'1cedtcli -version && vrunner --version && Coverage41C --help'
 		elif [[ $tag == *-full ]]; then
-			# В отличие от --network none, внутренний мост даёт агенту адрес и
-			# разрешаемое имя хоста, как в Kubernetes. Выхода наружу у него нет.
-			agent_net=$(docker network create --internal "nest-agent-$$-$runs") || exit 1
-			trap 'docker network rm "$agent_net" >/dev/null' EXIT
+			# Раздельно проверяем обычный headless-агент и задачу с рабочим столом.
+			expect "$image: ibcmd от jenkins в рабочем каталоге" '^ibcmd ok$' \
+				--ulimit core=0 --entrypoint bash "$image" -ec '
+				test "$(id -u)" = 10001
+				test -w "$AGENT_WORKDIR" && test -w /var/1C/licenses || exit 1
+				ibcmd infobase create --db-path="$AGENT_WORKDIR/ib"
+				test -s "$AGENT_WORKDIR/ib/1Cv8.1CD"
+				echo "ibcmd ok"'
 			expect "$image: 1С, VA, скриншот, noVNC и Coverage41C от jenkins" '^full ok$' \
-				--network "$agent_net" --hostname nest-agent --ulimit core=0 \
+				--ulimit core=0 \
 				-e ONEC_NEST_VNC=1 -e VNC_PASSWORD_FILE=/etc/hostname \
 				--entrypoint 1c-nest-display "$image" bash -ec '
 				test "$(id -u)" = 10001
-				getent hosts "$(hostname)"
 				test -s "$VANESSA_AUTOMATION"
 				test -d "$EDT_LOCATION"
 				vrunner --version
-				ibcmd infobase create --db-path=/tmp/test-ib
-				test -s /tmp/test-ib/1Cv8.1CD
+				vrunner infobase init --ibcmd --ibconnection /F/tmp/ib
+				test -s /tmp/ib/1Cv8.1CD
 				Coverage41C --help
 				nircmd savescreenshot /tmp/screen.png
 				test -s /tmp/screen.png
 				curl -fsS -o /dev/null http://127.0.0.1:6080/vnc.html
 				echo "full ok"'
-			docker network rm "$agent_net" >/dev/null || exit 1
-			trap - EXIT
 		fi
 		;;
 	web)

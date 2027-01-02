@@ -31,6 +31,12 @@ ENV EDT_LOCATION=/opt/debug PATH=/opt/coverage/bin:${PATH}
 FROM with-coverage AS full
 # Графические сеансы CI по умолчанию изолированы. noVNC включается отдельно.
 ENV ONEC_NEST_VNC=0 ONEC_AGENT_FULL=1
+USER root
+# Агент и usr1cv8 используют одни каталоги платформы. UID агента фиксирован и в Pod, и в Swarm.
+RUN usermod -aG grp1cv8 jenkins \
+ && install -d -o jenkins -g jenkins -m 0700 /home/jenkins/.1C /home/jenkins/.1cv8 \
+ && chmod g+rwx /var/1C/licenses /workspace
+USER jenkins
 RUN test -s "$VANESSA_AUTOMATION" && command -v 1cv8 && command -v x11vnc \
  && vrunner --version && Coverage41C --help
 
