@@ -1,0 +1,12 @@
+# docker compose -f compose.yaml -f deploy/compose.xfce.yaml --profile desktop up -d desktop
+services:
+  desktop:
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/client-xfce:${ONEC_VERSION:-8.3.27}
+    # s6 инициализирует /run, графические службы работают от usr1cv8.
+    user: "0:0"
+    volumes:
+      - xfce-home:/home/usr1cv8
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:6080/vnc.html && pgrep -u usr1cv8 -x xfwm4 && pgrep -u usr1cv8 -x x11vnc"]
+volumes:
+  xfce-home:

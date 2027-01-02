@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: onec-desktop
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app: onec-desktop
+  template:
+    metadata:
+      labels:
+        app: onec-desktop
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: ghcr}]
+      nodeSelector: {kubernetes.io/arch: amd64, kubernetes.io/os: linux}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: desktop
+          image: ghcr.io/yellow-hammer/1c-nest/client-vnc:8.3.27
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: VNC_PASSWORD_FILE, value: /run/secrets/vnc/password}
+          ports:
+            - {name: novnc, containerPort: 6080}
+          readinessProbe:
+            httpGet: {port: novnc, path: /vnc.html}
+          volumeMounts:
+            - {name: vnc, mountPath: /run/secrets/vnc, readOnly: true}
+      volumes:
+        - name: vnc
+          secret:
+            secretName: onec-vnc
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: onec-desktop
+spec:
+  podSelector:
+    matchLabels:
+      app: onec-desktop
+  policyTypes: [Ingress]
+  ingress: []

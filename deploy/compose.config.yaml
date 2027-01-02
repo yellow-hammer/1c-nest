@@ -1,0 +1,22 @@
+# Пути к файлам задаются относительно основного compose.yaml.
+x-key: &key
+  type: bind
+  source: ${NETHASP_INI:-./deploy/config/nethasp.ini.example}
+  target: /opt/1cv8/conf/nethasp.ini
+  read_only: true
+  bind: {create_host_path: false}
+services:
+  cluster:
+    volumes:
+      - *key
+      - type: bind
+        source: ${LOGCFG_XML:-./deploy/config/logcfg.xml}
+        target: /opt/1cv8/conf/logcfg.xml
+        read_only: true
+        bind: {create_host_path: false}
+  standalone:
+    volumes: [*key]
+  desktop:
+    volumes: [*key]
+  runner:
+    volumes: [*key]

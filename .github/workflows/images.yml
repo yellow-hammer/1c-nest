@@ -11,10 +11,31 @@ on:
         description: '1C:EDT: линейки или версии через пробел ("2026.1"); пусто - из versions.json; "-" - не собирать'
         required: false
         default: ''
-      publish:
-        description: 'Опубликовать в ghcr.io'
+      preview:
+        description: 'Включить ознакомительные версии платформы в ручную проверку без публикации'
         type: boolean
-        default: true
+        default: false
+      tools:
+        description: 'Собрать инструменты, JDK, s6, MCP HTTP, PostgreSQL, Исполнитель и агент Jenkins'
+        type: boolean
+        default: false
+      publish:
+        description: 'Опубликовать в GHCR и, если настроен, в Docker Hub'
+        type: boolean
+        default: false
+      dockerhub:
+        description: 'Зеркало Docker Hub на один выпуск из main. inherit берёт DOCKERHUB_MODE, по умолчанию off'
+        type: choice
+        options: [inherit, 'off', public, all]
+        default: inherit
+      sonar_scanner_version:
+        description: 'Только SonarScanner. Укажите тег SonarSource и полную версию в platform'
+        type: string
+        default: ''
+      external:
+        description: 'Вместо GHCR опубликовать в приватный NEST_REGISTRY (только main с publish=true)'
+        type: boolean
+        default: false
       new_only:
         description: 'Только новые сборки: версии, которые уже опубликованы, пропустить'
         type: boolean
@@ -23,39 +44,110 @@ on:
     - cron: '0 3 * * 1'
   push:
     branches: [main]
+    tags: ['nest/*/*']
     paths:
-      - 'platform/**'
+      - 'tests/catalog.py'
+      - 'tests/kind.sh'
+      - '.github/actions/load-downloader/**'
+      - 'tests/stack.sh'
+      - 'tests/mcp-http.*'
+      - 'deploy/compose.*.yaml'
+      - 'deploy/config/**'
+      - 'jdk/**'
+      - 'mcp-http/**'
+      - 's6-overlay/**'
+      - 'tests/rac.py'
+      - 'compose.yaml'
+      - 'web/**'
+      - 'rac-gui/**'
+      - 'test-utils/**'
+      - 'sonar-scanner/**'
+      - 'executor/**'
+      - 'postgres/**'
+      - 'jenkins/**'
+      - 'edt-vrunner/**'
+      - 'edt-mcp/**'
+      - 'edt-desktop/**'
+      - 'coverage/**'
+      - 'server/**'
+      - 'client/**'
+      - 'vnc/**'
+      - 'ci/**'
+      - 'onescript/**'
+      - '.github/actions/cache-onescript/**'
+      - 'downloader/**'
       - 'vrunner/**'
       - 'edt/**'
       - 'scripts/**'
       - 'tests/smoke.sh'
       - 'tests/fixtures/**'
       - 'versions.json'
-      - '.github/actions/**'
       - '.github/workflows/images.yml'
   pull_request:
     paths:
-      - 'platform/**'
+      - 'tests/catalog.py'
+      - 'deploy/helm/**'
+      - 'tests/kind.sh'
+      - '.github/actions/load-downloader/**'
+      - 'tests/stack.sh'
+      - 'tests/mcp-http.*'
+      - 'deploy/compose.*.yaml'
+      - 'deploy/config/**'
+      - 'jdk/**'
+      - 'mcp-http/**'
+      - 's6-overlay/**'
+      - 'tests/rac.py'
+      - 'compose.yaml'
+      - 'web/**'
+      - 'rac-gui/**'
+      - 'test-utils/**'
+      - 'sonar-scanner/**'
+      - 'executor/**'
+      - 'postgres/**'
+      - 'jenkins/**'
+      - 'edt-vrunner/**'
+      - 'edt-mcp/**'
+      - 'edt-desktop/**'
+      - 'coverage/**'
+      - 'server/**'
+      - 'client/**'
+      - 'vnc/**'
+      - 'ci/**'
+      - 'onescript/**'
+      - '.github/actions/cache-onescript/**'
+      - 'downloader/**'
       - 'vrunner/**'
       - 'edt/**'
       - 'scripts/**'
       - 'tests/smoke.sh'
       - 'tests/fixtures/**'
       - 'versions.json'
-      - '.github/actions/**'
       - '.github/workflows/images.yml'
 
 permissions: {}
 
+env:
+  EXTERNAL: ${{ inputs.external }}
+  DOCKERHUB_MODE: >-
+    ${{ (github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/nest/'))) && !inputs.external &&
+        (github.event_name != 'workflow_dispatch' || inputs.publish) &&
+        (inputs.dockerhub != 'inherit' && inputs.dockerhub || vars.DOCKERHUB_MODE) || 'off' }}
+  DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+  NEST_REGISTRY: ${{ vars.NEST_REGISTRY }}
+  ONEC_LANGUAGES: ${{ vars.ONEC_LANGUAGES }}
+  TEST_UTILS_EXTRA_PACKAGES: ${{ vars.TEST_UTILS_EXTRA_PACKAGES }}
+
 concurrency:
-  group: images-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'workflow_dispatch' && github.run_id || 'publish' }}
+  group: images-${{ github.event_name == 'pull_request' && github.ref || github.ref_type == 'tag' && github.ref || github.ref != 'refs/heads/main' && github.run_id || 'publish' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
     name: План
     # Без секретов организации дистрибутивы не скачать: запросы из форков не собираются
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      !github.event.deleted &&
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -63,9 +155,12 @@ jobs:
       actions: read
       packages: read
     outputs:
+      changed: ${{ steps.plan.outputs.changed }}
+      tools: ${{ steps.plan.outputs.tools }}
       platform: ${{ steps.plan.outputs.platform }}
       edt: ${{ steps.plan.outputs.edt }}
       publish: ${{ steps.plan.outputs.publish }}
+      release: ${{ steps.plan.outputs.release }}
     steps:
       - name: Получить код
         uses: actions/checkout@v7
@@ -73,8 +168,35 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Установить OneScript и yard
-        uses: ./.github/actions/setup-yard
+      - name: Проверить тег и коммит main до сборки
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          source scripts/compat.sh
+          source scripts/release.sh
+          release_from_main "$GITHUB_REF"
+          release_plan "$GITHUB_REF"
+
+      - uses: ./.github/actions/cache-onescript
+
+      - name: Собрать загрузчик
+        run: |
+          docker build -q -t 1c-nest-build/onescript onescript
+          docker build -q --build-arg BASE_IMAGE=1c-nest-build/onescript \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t 1c-nest-build/downloader downloader
+          # Архивируем только общедоступный загрузчик до передачи учётных данных 1С.
+          cd "$RUNNER_TEMP"
+          docker save 1c-nest-build/downloader | gzip -1 > downloader.tar.gz
+          sha256sum downloader.tar.gz > downloader.tar.gz.sha256
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: downloader
+          path: ${{ runner.temp }}/downloader.tar.gz*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
 
       - name: Войти в ghcr.io
         if: github.event_name == 'schedule' || inputs.new_only
@@ -84,24 +206,113 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Выбрать версии
+      - name: Проверить теги Docker Hub с авторизацией
+        if: env.DOCKERHUB_MODE == 'all' && (github.event_name == 'schedule' || inputs.new_only)
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Выбрать кубики и версии
         id: plan
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           PLATFORM: ${{ inputs.platform }}
+          SONAR_SCANNER_VERSION: ${{ inputs.sonar_scanner_version }}
+          ONEC_PREVIEW: ${{ inputs.preview }}
           EDT: ${{ inputs.edt }}
+          TOOLS: ${{ inputs.tools }}
           PUBLISH: ${{ inputs.publish }}
           NEW_ONLY: ${{ inputs.new_only }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
-          YARD_RELEASES_USER: ${{ secrets.ONEC_LOGIN }}
-          YARD_RELEASES_PWD: ${{ secrets.ONEC_PASSWORD }}
+          DOWNLOADER_IMAGE: 1c-nest-build/downloader
+          ONEC_LOGIN: ${{ secrets.ONEC_LOGIN }}
+          ONEC_PASSWORD: ${{ secrets.ONEC_PASSWORD }}
         run: bash scripts/plan.sh
 
+  tools:
+    name: Инструменты, PostgreSQL, Исполнитель и Jenkins
+    needs: plan
+    if: needs.plan.outputs.tools == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUBLISH: ${{ needs.plan.outputs.publish }}
+      RELEASE_TARGET: ${{ needs.plan.outputs.release }}
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/cache-onescript
+      - uses: ./.github/actions/load-downloader
+
+      - name: Параметры образов
+        id: registry
+        run: |
+          echo "host=${NEST_REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
+          {
+            echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}"
+            echo "IMAGE_SOURCE=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            echo "IMAGE_REVISION=$GITHUB_SHA"
+          } >> "$GITHUB_ENV"
+
+      - name: Собрать образы
+        env:
+          DEV1C_EXECUTOR_API_KEY: ${{ secrets.DEV1C_EXECUTOR_API_KEY }}
+        run: |
+          bash scripts/build.sh tools > "$RUNNER_TEMP/images"
+          docker image ls "$IMAGE_PREFIX/*"
+
+      - name: Проверить образы
+        env:
+          ONEC_LOGIN: ${{ secrets.ONEC_LOGIN }}
+          ONEC_PASSWORD: ${{ secrets.ONEC_PASSWORD }}
+        run: bash tests/smoke.sh "$RUNNER_TEMP/images"
+
+      - name: Проверить инструменты в Kubernetes
+        if: env.RELEASE_TARGET == ''
+        run: bash tests/kind.sh tools "$RUNNER_TEMP/images"
+
+      - name: Войти в ghcr.io
+        if: env.PUBLISH == 'true' && !inputs.external
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Войти во внешний реестр
+        if: env.PUBLISH == 'true' && inputs.external
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ steps.registry.outputs.host }}
+          username: ${{ secrets.NEST_REGISTRY_USER }}
+          password: ${{ secrets.NEST_REGISTRY_PASSWORD }}
+
+      - name: Войти в Docker Hub
+        if: env.PUBLISH == 'true' && env.DOCKERHUB_MODE != 'off'
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Опубликовать
+        if: env.PUBLISH == 'true'
+        run: bash scripts/publish.sh "$RUNNER_TEMP/images"
+
   platform:
-    name: Платформа ${{ matrix.version }}
+    name: Платформа ${{ matrix.version }}${{ matrix.preview && '-preview' || '' }}
     needs: plan
     if: needs.plan.outputs.platform != '[]'
     runs-on: ubuntu-24.04
@@ -111,42 +322,57 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.platform) }}
     env:
       VERSION: ${{ matrix.version }}
       LINE: ${{ matrix.line }}
       PUBLISH: ${{ needs.plan.outputs.publish }}
+      ONEC_PREVIEW: ${{ inputs.preview }}
+      MATRIX_PREVIEW: ${{ matrix.preview || false }}
+      RELEASE_TARGET: ${{ needs.plan.outputs.release }}
+      BUILD_JENKINS_FULL: 'true'
+      ONEC_DOWNLOADER: ${{ startsWith(matrix.version, '8.3.') && vars.ONEC_DOWNLOADER || 'yard' }}
     steps:
       - name: Получить код
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      - uses: ./.github/actions/cache-onescript
+      - uses: ./.github/actions/load-downloader
+
       - name: Параметры образов
+        id: registry
         run: |
+          echo "host=${NEST_REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
           {
             echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}"
             echo "IMAGE_SOURCE=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
             echo "IMAGE_REVISION=$GITHUB_SHA"
-            echo "DISTR=$RUNNER_TEMP/distr"
           } >> "$GITHUB_ENV"
           df -h /
 
-      - name: Установить OneScript и yard
-        uses: ./.github/actions/setup-yard
-
-      - name: Скачать дистрибутив
-        env:
-          YARD_RELEASES_USER: ${{ secrets.ONEC_LOGIN }}
-          YARD_RELEASES_PWD: ${{ secrets.ONEC_PASSWORD }}
-        run: bash scripts/distr.sh platform "$VERSION" "$DISTR"
+      # Неизменённые образы, на которых строятся изменённые, берутся из реестра
+      - name: Войти в ghcr.io
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Собрать образы
+        env:
+          CHANGED: ${{ needs.plan.outputs.changed }}
+          ONEC_LOGIN: ${{ secrets.ONEC_LOGIN }}
+          ONEC_PASSWORD: ${{ secrets.ONEC_PASSWORD }}
         run: |
-          bash scripts/build.sh platform "$VERSION" "$DISTR" > "$RUNNER_TEMP/images"
-          rm -rf "$DISTR"
+          bash scripts/build.sh platform "$VERSION" > "$RUNNER_TEMP/images"
+          if [[ $VERSION == 8.3.27.* && -z $RELEASE_TARGET && " $CHANGED " == *' all '* ]]; then
+            SONAR_SCANNER_VERSION=12.5.0.4351_8.5.0 bash scripts/build.sh component sonar-scanner "$VERSION" >> "$RUNNER_TEMP/images"
+          fi
           docker builder prune -af > /dev/null
           docker image ls "$IMAGE_PREFIX/*"
           while read -r image; do
@@ -155,15 +381,34 @@ jobs:
           df -h /
 
       - name: Проверить образы
-        run: bash tests/smoke.sh platform "$VERSION"
+        run: bash tests/smoke.sh "$RUNNER_TEMP/images"
 
-      - name: Войти в ghcr.io
-        if: env.PUBLISH == 'true'
+      - name: Проверить стенд 1С, PostgreSQL и Apache в Compose
+        if: startsWith(matrix.version, '8.3.27.') && contains(needs.plan.outputs.changed, 'all')
+        run: |
+          docker build -q -t "$IMAGE_PREFIX/postgres:17.11" postgres
+          ONEC_VERSION="$VERSION" bash tests/stack.sh
+          SEPARATE_RAS=1 ONEC_SERVER_PACKAGE=server32 ONEC_SERVER_PLATFORM=linux/386 ONEC_VERSION="$VERSION" bash tests/stack.sh
+
+      - name: Установить и обновить стенд в Kubernetes
+        if: startsWith(matrix.version, '8.3.27.') && contains(needs.plan.outputs.changed, 'all')
+        run: ONEC_VERSION="$VERSION" bash tests/kind.sh platform "$RUNNER_TEMP/images"
+
+      - name: Войти во внешний реестр
+        if: env.PUBLISH == 'true' && inputs.external
         uses: docker/login-action@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: ${{ steps.registry.outputs.host }}
+          username: ${{ secrets.NEST_REGISTRY_USER }}
+          password: ${{ secrets.NEST_REGISTRY_PASSWORD }}
+
+      - name: Войти в Docker Hub
+        if: env.PUBLISH == 'true' && env.DOCKERHUB_MODE == 'all'
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Опубликовать
         if: env.PUBLISH == 'true'
@@ -180,10 +425,12 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.edt) }}
     env:
+      ONEC_DOWNLOADER: ${{ vars.ONEC_DOWNLOADER || 'yard' }}
+      RELEASE_TARGET: ${{ needs.plan.outputs.release }}
       VERSION: ${{ matrix.version }}
       LINE: ${{ matrix.line }}
       PUBLISH: ${{ needs.plan.outputs.publish }}
@@ -191,31 +438,29 @@ jobs:
       - name: Получить код
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Параметры образов
+        id: registry
         run: |
+          echo "host=${NEST_REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
           {
             echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}"
             echo "IMAGE_SOURCE=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
             echo "IMAGE_REVISION=$GITHUB_SHA"
-            echo "DISTR=$RUNNER_TEMP/distr"
           } >> "$GITHUB_ENV"
           df -h /
 
-      - name: Установить OneScript и yard
-        uses: ./.github/actions/setup-yard
-
-      - name: Скачать дистрибутив
-        env:
-          YARD_RELEASES_USER: ${{ secrets.ONEC_LOGIN }}
-          YARD_RELEASES_PWD: ${{ secrets.ONEC_PASSWORD }}
-        run: bash scripts/distr.sh edt "$VERSION" "$DISTR"
+      - uses: ./.github/actions/cache-onescript
+      - uses: ./.github/actions/load-downloader
 
       - name: Собрать образ
+        env:
+          ONEC_LOGIN: ${{ secrets.ONEC_LOGIN }}
+          ONEC_PASSWORD: ${{ secrets.ONEC_PASSWORD }}
         run: |
-          bash scripts/build.sh edt "$VERSION" "$DISTR" > "$RUNNER_TEMP/images"
-          rm -rf "$DISTR"
+          bash scripts/build.sh edt "$VERSION" > "$RUNNER_TEMP/images"
           docker builder prune -af > /dev/null
           docker image ls "$IMAGE_PREFIX/*"
           while read -r image; do
@@ -224,15 +469,41 @@ jobs:
           df -h /
 
       - name: Проверить образ
-        run: bash tests/smoke.sh edt "$VERSION"
+        run: bash tests/smoke.sh "$RUNNER_TEMP/images"
+
+      - name: Проверить HTTP, авторизацию и список инструментов MCP
+        run: |
+          if grep -Eq '/edt-(mcp|codepilot):' "$RUNNER_TEMP/images"; then
+            bash tests/mcp-http.sh
+          fi
+
+      - name: Проверить EDT и защищённый HTTP MCP в Kubernetes
+        if: startsWith(matrix.version, '2026.1.') && env.RELEASE_TARGET == ''
+        run: bash tests/kind.sh edt "$RUNNER_TEMP/images"
 
       - name: Войти в ghcr.io
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && !inputs.external
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Войти во внешний реестр
+        if: env.PUBLISH == 'true' && inputs.external
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ steps.registry.outputs.host }}
+          username: ${{ secrets.NEST_REGISTRY_USER }}
+          password: ${{ secrets.NEST_REGISTRY_PASSWORD }}
+
+      - name: Войти в Docker Hub
+        if: env.PUBLISH == 'true' && env.DOCKERHUB_MODE == 'all'
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Опубликовать
         if: env.PUBLISH == 'true'

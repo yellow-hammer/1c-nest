@@ -1,0 +1,76 @@
+{{- $name := include "nest.name" . }}
+{{- if .Values.bootstrap.enabled }}
+{{- if not (and .Values.cluster.enabled .Values.postgres.enabled) }}
+{{- fail "Для bootstrap.enabled нужны cluster.enabled и postgres.enabled" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-init
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      {{- include "nest.pod" . | nindent 6 }}
+      restartPolicy: Never
+      containers:
+        - name: init
+          image: "{{ .Values.registry }}/server:{{ .Values.platform }}"
+          {{- include "nest.container" . | nindent 10 }}
+          args: ["onec-init"]
+          env:
+            - {name: HOME, value: /home/usr1cv8}
+            - {name: RAS_ADDRESS, value: "{{ $name }}-cluster-0:1545"}
+            - {name: PGHOST, value: "{{ $name }}-postgres-0"}
+            - {name: ONEC_DB, value: {{ .Values.bootstrap.database | quote }}}
+            - {name: ONEC_IB, value: {{ .Values.bootstrap.infobase | quote }}}
+          volumeMounts: [{name: password, mountPath: /run/secrets, readOnly: true}]
+      volumes:
+        - name: password
+          secret:
+            secretName: {{ .Values.postgres.existingSecret }}
+            items: [{key: password, path: postgres}]
+{{- end }}
+{{- if .Values.test.enabled }}
+---
+# Helm 3 запрашивает логи по имени хука. У Pod, созданного Job, имя с суффиксом.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ $name }}-test
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  activeDeadlineSeconds: 300
+  {{- include "nest.pod" . | nindent 2 }}
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: "{{ .Values.registry }}/vrunner:{{ .Values.platform }}{{ .Values.test.runnerSuffix }}"
+      {{- include "nest.container" . | nindent 6 }}
+      env:
+        - {name: ONEC_NEST_VNC, value: "0"}
+      command: ["/bin/bash","-ec"]
+      args:
+        - |
+          {{- if .Values.cluster.enabled }}
+          rac cluster list {{ $name }}-cluster-0:1545 | grep '^cluster '
+          {{- end }}
+          {{- if .Values.web.enabled }}
+          curl -fsS http://{{ $name }}-web:8080/health
+          {{- end }}
+          {{- if hasPrefix "-vrunner2" .Values.test.runnerSuffix }}
+          vrunner init-dev --ibcmd --ibconnection /F/tmp/ib
+          {{- else }}
+          vrunner infobase init --ibcmd --ibconnection /F/tmp/ib
+          {{- end }}
+          test -s /tmp/ib/1Cv8.1CD
+{{- end }}

@@ -26,12 +26,40 @@ jobs:
       - name: shellcheck
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo koalaman/shellcheck-alpine:v0.11.0 sh -c '
-            shellcheck scripts/*.sh platform/deps.sh tests/smoke.sh tests/display/run.sh &&
-            shellcheck -s sh platform/rootfs/usr/local/bin/1c-nest-display vrunner/rootfs/usr/local/bin/vrunner \
-              edt/1cedtcli.in tests/display/fake-vrunner'
+            shellcheck scripts/*.sh onescript/*.sh client/deps.sh downloader/onec-download tests/*.sh tests/display/run.sh server/rootfs/usr/local/bin/onec-init postgres/entrypoint.sh web/start.sh edt-mcp/start.sh jenkins/agent.sh test-utils/nircmd s6-overlay/*.sh ci/run-gitsync mcp-http/start.sh &&
+            shellcheck -s sh vnc/session.sh rac-gui/start.sh client/rootfs/usr/local/bin/1c-nest-display server/rootfs/usr/local/bin/1c-nest-server \
+              vrunner/rootfs/usr/local/bin/vrunner edt/1cedtcli.in tests/display/fake-vrunner'
+
+      - name: Проверить план сборки и публикации
+        run: make check
+
+      - name: Проверить закрытый и открытый реестры
+        run: bash tests/registry.sh
+
+      - name: Проверить Compose и Kubernetes
+        run: |
+          docker compose --profile '*' config --quiet
+          docker compose -f compose.yaml -f deploy/compose.ras.yaml -f deploy/compose.config.yaml -f deploy/compose.xfce.yaml --profile '*' config --quiet
+          docker compose -f deploy/compose.mcp.yaml config --quiet
+          bash tests/helm.sh
+          python3 -B tests/catalog.py | docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary
+          docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary < deploy/jenkins/pod.yaml
+          kubectl kustomize deploy/kubernetes > "$RUNNER_TEMP/cluster.yaml"
+          cat "$RUNNER_TEMP/cluster.yaml" <(echo '---') deploy/kubernetes/desktop.yaml <(echo '---') deploy/kubernetes/job.yaml |
+            docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary
 
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+  windows:
+    name: Сборочные команды CMD и PowerShell
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: ./tests/windows.ps1
 
   display:
     name: OneScript, vanessa-runner и дисплей без 1С
@@ -43,5 +71,6 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/cache-onescript
       - name: Проверить
         run: bash tests/display/run.sh

@@ -1,0 +1,9 @@
+; Замените локальный адрес на адрес менеджера сетевых лицензий.
+[NH_COMMON]
+NH_TCPIP=Enabled
+
+[NH_TCPIP]
+NH_SERVER_ADDR=127.0.0.1
+NH_PORT_NUMBER=475
+NH_TCPIP_METHOD=UDP
+NH_USE_BROADCAST=Disabled

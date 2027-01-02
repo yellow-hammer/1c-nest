@@ -1,0 +1,30 @@
+# Шаблон Kubernetes plugin. JENKINS_SECRET и JENKINS_AGENT_NAME передаёт Jenkins.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: onec-agent
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  imagePullSecrets: [{name: ghcr}]
+  nodeSelector: {kubernetes.io/arch: amd64, kubernetes.io/os: linux}
+  securityContext:
+    fsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: jnlp
+      image: ghcr.io/yellow-hammer/1c-nest/jenkins:8.3.27-full
+      args: ["inbound"]
+      workingDir: /home/jenkins/agent
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        allowPrivilegeEscalation: false
+        capabilities: {drop: ["ALL"]}
+      resources:
+        requests: {cpu: "1", memory: 2Gi}
+      volumeMounts:
+        - {name: workspace, mountPath: /home/jenkins/agent}
+  volumes:
+    - name: workspace
+      emptyDir: {}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=1C:Enterprise
+Name[ru]=1С:Предприятие
+Exec=/opt/1cv8/current/1cv8
+Terminal=false
+Icon=applications-office
+Categories=Office;

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+case ${1:-} in
+	savescreenshot) shift; exec scrot -o "$@" ;;
+	savescreenshotwin) shift; exec scrot -u -o "$@" ;;
+	*) echo "nircmd savescreenshot[win] путь.png" >&2; exit 2 ;;
+esac

@@ -1,0 +1,156 @@
+name: 1c-nest
+x-server: &server
+  image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/${ONEC_SERVER_PACKAGE:-server}:${ONEC_VERSION:-8.3.27}
+  platform: ${ONEC_SERVER_PLATFORM:-linux/amd64}
+  user: "999:999"
+  stop_grace_period: 45s
+  environment:
+    HOME: /home/usr1cv8
+
+services:
+  cluster:
+    <<: *server
+    hostname: cluster
+    volumes:
+      - cluster:/home/usr1cv8/.1cv8
+    healthcheck:
+      test: ["CMD", "rac", "cluster", "list", "localhost:1545"]
+      start_period: 30s
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  standalone:
+    profiles: [standalone]
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/server:${ONEC_VERSION:-8.3.27}
+    platform: linux/amd64
+    user: "999:999"
+    environment:
+      HOME: /home/usr1cv8
+    volumes: [standalone:/home/usr1cv8/.1cv8]
+    ports: ["127.0.0.1:${ONEC_STANDALONE_PORT:-8314}:8314"]
+    command:
+      - bash
+      - -ec
+      - |
+        cd /home/usr1cv8/.1cv8
+        if [ ! -e base/1Cv8.1CD ]; then
+          ibcmd infobase create --db-path=/home/usr1cv8/.1cv8/base
+        fi
+        exec ibsrv --db-path=/home/usr1cv8/.1cv8/base --data=/home/usr1cv8/.1cv8/data --address=0.0.0.0 --port=8314
+    healthcheck:
+      test: ["CMD", "curl", "-sS", "-m", "5", "-o", "/dev/null", "http://127.0.0.1:8314/"]
+      start_period: 30s
+      interval: 5s
+      retries: 12
+
+  postgres:
+    profiles: [db, stack]
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/postgres:${PG_VERSION:-17.11}
+    shm_size: 256mb
+    secrets: [postgres]
+    volumes: [pgdata:/var/lib/pgpro]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      start_period: 30s
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  init:
+    <<: *server
+    profiles: [stack]
+    command: ["onec-init"]
+    depends_on:
+      cluster: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    environment:
+      HOME: /home/usr1cv8
+      ONEC_IB: ${ONEC_IB:-demo}
+      ONEC_DB: ${ONEC_DB:-demo}
+    secrets: [postgres]
+
+  web:
+    profiles: [web, stack]
+    depends_on:
+      init: {condition: service_completed_successfully, required: false}
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/web:${ONEC_VERSION:-8.3.27}
+    environment:
+      ONEC_WEB_MODE: ${ONEC_WEB_MODE:-base}
+      ONEC_API_IB: ${ONEC_API_IB:-}
+      ONEC_CLUSTER: ${ONEC_CLUSTER:-cluster}
+      ONEC_IB: ${ONEC_IB:-demo}
+    ports: ["127.0.0.1:${ONEC_HTTP_PORT:-8080}:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+
+  storage:
+    <<: *server
+    profiles: [storage, storage-web]
+    command: ["crserver"]
+    volumes:
+      - storage:/home/usr1cv8/.1cv8
+    healthcheck:
+      test: ["CMD-SHELL", "ss -H -ltn 'sport = :1542' | grep -q ."]
+      interval: 10s
+
+  storage-web:
+    profiles: [storage-web]
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/web:${ONEC_VERSION:-8.3.27}
+    depends_on:
+      storage: {condition: service_healthy}
+    environment:
+      ONEC_WEB_MODE: storage
+    ports: ["127.0.0.1:${ONEC_REPO_PORT:-8081}:8080"]
+
+  admin:
+    profiles: [admin]
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/rac-gui:${ONEC_VERSION:-8.3.27}
+    depends_on:
+      cluster: {condition: service_healthy}
+    environment:
+      VNC_PASSWORD_FILE: /run/secrets/vnc
+      RAS_ADDRESS: ${RAS_ADDRESS:-cluster:1545}
+      RAC_ALLOW_CHANGES: ${RAC_ALLOW_CHANGES:-0}
+    secrets: [vnc]
+    ports: ["127.0.0.1:${RAC_PORT:-6081}:6080"]
+
+  desktop:
+    profiles: [desktop]
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/client-vnc:${ONEC_VERSION:-8.3.27}
+    user: "999:999"
+    environment:
+      VNC_PASSWORD_FILE: /run/secrets/vnc
+      ONEC_VNC_APP: ${ONEC_VNC_APP:-1cv8}
+      ONEC_NEST_SCREEN: ${ONEC_NEST_SCREEN:-1440x900x24}
+    secrets: [vnc]
+    ports:
+      - "127.0.0.1:${NOVNC_PORT:-6080}:6080"
+    volumes:
+      - desktop:/workspace
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:6080/vnc.html"]
+      interval: 10s
+
+  runner:
+    profiles: [ci]
+    image: ${IMAGE_PREFIX:-ghcr.io/yellow-hammer/1c-nest}/vrunner:${ONEC_VERSION:-8.3.27}${RUNNER_SUFFIX:-}
+    volumes:
+      - type: bind
+        source: ${PROJECT_DIR:-.}
+        target: /workspace
+        bind:
+          create_host_path: false
+
+volumes:
+  pgdata:
+  cluster:
+  storage:
+  desktop:
+  standalone:
+secrets:
+  postgres:
+    file: ${POSTGRES_PASSWORD_FILE:-./.pg-password}
+  vnc:
+    file: ${VNC_PASSWORD_FILE:-./.vnc-password}

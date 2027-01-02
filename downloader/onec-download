@@ -1,0 +1,220 @@
+#!/bin/bash
+# Дистрибутивы 1С с releases.1c.ru через yard или ONEC_DOWNLOADER=oneget.
+#   onec-download latest platform <линейка>    последняя сборка линейки: 8.3.27 -> 8.3.27.2342
+#   onec-download latest edt <линейка>         2026.1 -> 2026.1.3
+#   onec-download platform <версия> <каталог>  установщик setup-full-<версия>-x86_64.run
+#   onec-download server32 <версия> <каталог>  установщик setup-full-<версия>-i386.run
+#   onec-download edt <версия> <каталог>       распакованный офлайн-дистрибутив 1C:EDT для Linux
+# Учётная запись: ONEC_LOGIN и ONEC_PASSWORD или YARD_RELEASES_USER и YARD_RELEASES_PWD.
+# ONEC_PREVIEW=true разрешает скачивание ознакомительных версий платформы.
+set -euo pipefail
+shopt -s inherit_errexit
+
+log() {
+	printf '%s\n' "$*" >&2
+}
+
+die() {
+	log "$*"
+	exit 1
+}
+
+usage() {
+	sed -n '2,7s/^# \{0,1\}//p' "$0"
+}
+
+# Фильтры yard - регулярные выражения без привязки к началу и концу строки
+escape() {
+	# shellcheck disable=SC2016
+	printf '%s' "$1" | sed 's/[][\.*^$()+?{}|]/\\&/g'
+}
+
+platform_app() {
+	printf '^Технологическая платформа %s$' "$(escape "$(cut -d. -f1,2 <<<"$1")")"
+}
+
+edt_app() {
+	printf '^1C:Enterprise Development Tools$'
+}
+
+credentials() {
+	# Внутренний таймаут HTTP у yard по умолчанию 20 с. Общий timeout процесса
+	# не помогает при медленном ответе сервера с большим дистрибутивом.
+	export YARD_RELEASES_TIMEOUT=${YARD_RELEASES_TIMEOUT:-300}
+	export YARD_RELEASES_USER=${YARD_RELEASES_USER:-${ONEC_LOGIN:-}}
+	export YARD_RELEASES_PWD=${YARD_RELEASES_PWD:-${ONEC_PASSWORD:-}}
+	if [ -z "$YARD_RELEASES_USER" ] || [ -z "$YARD_RELEASES_PWD" ]; then
+		die 'Нет учётной записи releases.1c.ru: задайте ONEC_LOGIN и ONEC_PASSWORD'
+	fi
+}
+
+# yard не повторяет запросы и завершается с кодом 0, когда ничего не нашёл:
+# итог проверяет команда из первого аргумента.
+# В журнале могут быть прямые ссылки на файлы дистрибутива.
+attempt() {
+	local check=$1 tool=$2 try output
+	shift 2
+	output=$(mktemp)
+	for try in 1 2 3; do
+		timeout "${YARD_TIMEOUT:-1800}" "$tool" "$@" >"$output" 2>&1 || true
+		if eval "$check"; then
+			rm -f "$output"
+			return 0
+		fi
+		log "Попытка $try не удалась:"
+		if [[ $tool == yard ]]; then
+			tail -20 "$output" | sed -E 's#([a-z]+://)?[^[:space:]"<>]*1c\.ru[^[:space:]"<>]*#<ссылка>#g; s#[a-z]+://[^[:space:]"<>]+#<ссылка>#g' >&2
+		elif grep -qiE 'authentication failed|CAS login|redirected to CAS' "$output"; then
+			log 'OneGet не смог авторизоваться через CAS'
+		elif grep -qiE 'timeout|deadline exceeded' "$output"; then
+			log 'OneGet не дождался ответа сервера'
+		elif grep -qiE 'versionsTable|not found html tag|files <0>' "$output"; then
+			log 'OneGet не нашёл выпуск или файл в каталоге'
+		else
+			log 'OneGet не вернул целый архив с ожидаемым именем'
+		fi
+		[ "$try" = 3 ] || sleep $((try * 30))
+	done
+	rm -f "$output"
+	return 1
+}
+
+latest() {
+	local kind=$1 line=$2 app work list version preview=false extra=() filter
+	filter="^$(escape "$line")\\.[0-9]+\$"
+	case $kind in
+	platform)
+		app=$(platform_app "$line")
+		if [[ ${3:-} == matrix && ( $line == 8.5.4 || $line == 8.5.4.* ) ]]; then
+			extra+=(--get-beta-versions)
+			if [[ $line == 8.5.4.* ]]; then filter="^$(escape "$line")\$"; fi
+		elif [ "${ONEC_PREVIEW:-}" = true ]; then
+			preview=true
+			extra+=(--get-beta-versions)
+		fi
+		;;
+	edt) app=$(edt_app) ;;
+	*) die "Неизвестный вид: $kind" ;;
+	esac
+	work=$(mktemp -d)
+	list="$work/list.json"
+	attempt "[ -s '$list' ]" yard releases list "${extra[@]}" \
+		--app-filter "$app" \
+		--version-filter "$filter" \
+		--output-file "$list" ||
+		die "Список версий $line не получен"
+	version=$(jq -r --argjson preview "$preview" '.[] | .["Версии"][] | select($preview or .["Бета"] != true) | .["Версия"]' "$list" |
+		grep -E "$filter" | sort -V | tail -1) || version=
+	# В матрице новая бета не вытесняет уже вышедшую стабильную сборку.
+	if [[ -z $version && ${3:-} == matrix && $preview == false && ${#extra[@]} -gt 0 ]]; then
+		version=$(jq -r '.[] | .["Версии"][] | select(.["Бета"] == true) | .["Версия"]' "$list" |
+			grep -E "$filter" | sort -V | tail -1) || version=
+		if [[ -n $version ]]; then version+=-preview; fi
+	fi
+	rm -rf "$work"
+	if [ -z "$version" ]; then
+		if [ "$kind" = platform ] && [ "$preview" = false ]; then
+			die "Для $line нет доступных стабильных сборок. Для проверки ознакомительных версий задайте ONEC_PREVIEW=true"
+		fi
+		die "В линейке $line нет доступных версий"
+	fi
+	echo "$version"
+}
+
+# $1 - версия, $2 - фильтр приложения, $3 - фильтр дистрибутива, $4 - маска архива
+download() {
+	local version=$1 app=$2 distr=$3 mask=$4 work check project
+	shift 4
+	work=$(mktemp -d)
+	check="archive=\$(find '$work' -type f -name '$mask' | head -1); [ -n \"\$archive\" ] && \
+{ unzip -tq \"\$archive\" >/dev/null 2>&1 || gzip -t \"\$archive\" 2>/dev/null; } || { rm -rf '$work'/*; false; }"
+	case ${ONEC_DOWNLOADER:-yard} in
+	oneget)
+		# В OneGet 0.6.3 алиас platform указывает только на Platform83.
+		case "$version:$mask" in
+			8.3.*:server64_*) project=platform:linux.full.x64 ;;
+			8.3.*:server32_*) project=platform:linux.full.x32 ;;
+			*:1c_edt_*) project=edt:linux ;;
+			*) die "Для $version используйте ONEC_DOWNLOADER=yard" ;;
+		esac
+		# OneGet пишет собственный журнал в рабочий каталог. Не оставляем его в слое.
+		(
+			cd "$work"
+			export ONEGET_USER="$YARD_RELEASES_USER" ONEGET_PASSWORD="$YARD_RELEASES_PWD"
+			attempt "$check" oneget get --path "$work" "$project@$version"
+		) || die "OneGet не получил дистрибутив $version"
+		;;
+	yard)
+		attempt "$check" yard releases get "$@" \
+		--app-filter "$app" \
+		--version-filter "^$(escape "$version")\$" \
+		--distr-filter "$distr" \
+		--path "$work" \
+		--download-only ||
+		die "Дистрибутив $version не получен"
+		;;
+	*) die "ONEC_DOWNLOADER должен быть yard или oneget" ;;
+	esac
+	find "$work" -type f -name "$mask" | head -1
+}
+
+unpack() {
+	local archive=$1 dest=$2
+	mkdir -p "$dest"
+	case $archive in
+	*.zip) unzip -q "$archive" -d "$dest" ;;
+	*.tar.gz) tar -xzf "$archive" -C "$dest" ;;
+	*) die "Неизвестный архив: $archive" ;;
+	esac
+	rm -rf "$(dirname "$archive")"
+}
+
+platform() {
+	local version=$1 dest=$2 archive extra=() arch=x86_64 mask='server64_*'
+	local title='Технологическая платформа.+\(64-bit\) для Linux$'
+	if [[ ${3:-} == server32 ]]; then
+		arch=i386
+		mask='server32_*'
+		title='^Технологическая платформа [^(]+(\(32-bit\) )?для Linux$'
+	fi
+	if [ "${ONEC_PREVIEW:-}" = true ]; then extra+=(--get-beta-versions); fi
+	archive=$(download "$version" "$(platform_app "$version")" \
+		"$title" "$mask" "${extra[@]}")
+	unpack "$archive" "$dest"
+	find "$dest" -type f -name "setup-full-$version-$arch.run" | grep . ||
+		die "В дистрибутиве $version нет setup-full-$version-$arch.run"
+}
+
+edt() {
+	local version=$1 dest=$2 distr archive
+	# Название офлайн-дистрибутива сменилось в 2023.3
+	if [ "$(printf '%s\n' 2023.3 "$version" | sort -V | head -1)" = 2023.3 ]; then
+		distr='Дистрибутив 1C:EDT для ОС Linux для установки без интернета$'
+	else
+		distr='Дистрибутив для оффлайн установки 1C:EDT для ОС Linux 64 бит$'
+	fi
+	archive=$(download "$version" "$(edt_app)" "$distr" '1c_edt_distr_offline_*.tar.gz')
+	unpack "$archive" "$dest"
+	find "$dest" -type f -name 1ce-installer-cli | grep . ||
+		die "В дистрибутиве EDT $version нет 1ce-installer-cli"
+}
+
+case ${1:-} in
+latest | matrix)
+	credentials
+	latest "${2:?вид: platform или edt}" "${3:?линейка}" "$1"
+	;;
+platform | server32)
+	credentials
+	platform "${2:?версия}" "${3:?каталог}" "$1"
+	;;
+edt)
+	credentials
+	edt "${2:?версия}" "${3:?каталог}"
+	;;
+help | --help | -h) usage ;;
+*)
+	usage >&2
+	exit 1
+	;;
+esac
